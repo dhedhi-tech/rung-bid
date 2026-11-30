@@ -240,6 +240,8 @@ function wireProgress(t) {
   t.levelOf = p => { const pr = profOf(p); return pr ? A.levelOf(pr.xp) : null; };
   t.avOf = p => { const pr = profOf(p); return pr ? A.avOf(pr) : null; };
   t.idOf = p => { const a = pidAuth.get(p); return a ? a.profile.id : null; };
+  // Closed testers (Nov 30 2026, manager: Kaka only sits with them for now) = Google accounts made before Play production (Nov 14 2026)
+  t.isTester = p => { const a = pidAuth.get(p); return !!(a && a.profile.created_at && a.profile.created_at < '2026-11-14'); };
   t.onReplay = rec => { // hand replay (replays.js) + the game's entry in each player's "My last games"
     if (!realGame()) return null;
     const id = RP.save(rec, t.code), r = rec.res;
