@@ -8,9 +8,9 @@ const SNAME = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' };
 const RL = r => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' })[r] || String(r);
 // Bot names by the table creator's country (from the phone's time zone), each with its character picture (public/avatars/<n>.svg)
 const BOT_SETS = {
-  pk: [['Sana', 2], ['Bilal', 1], ['Hira', 3], ['Usman', 4], ['Zara', 5], ['Hamza', 6], ['Maham', 7], ['Ali', 0], ['Ayesha', 8], ['Omar', 9]],
-  in: [['Priya', 2], ['Rahul', 0], ['Ayesha', 3], ['Karan', 4], ['Neha', 5], ['Arjun', 6], ['Pooja', 7], ['Vikram', 1], ['Anjali', 8], ['Rohan', 9]],
-  bd: [['Riya', 2], ['Sakib', 1], ['Nusrat', 3], ['Arif', 4], ['Mim', 5], ['Tanvir', 6], ['Farhana', 7], ['Rafi', 0], ['Tania', 8], ['Imran', 9]],
+  pk: [['Sana', 2], ['Bilal', 1], ['Hira', 3], ['Usman', 4], ['Zara', 5], ['Hamza', 6], ['Maham', 7], ['Ali', 0], ['Ayesha', 8], ['Omar', 9], ['Kaka', 10], ['Khala', 11]],
+  in: [['Priya', 2], ['Rahul', 0], ['Ayesha', 3], ['Karan', 4], ['Neha', 5], ['Arjun', 6], ['Pooja', 7], ['Vikram', 1], ['Anjali', 8], ['Rohan', 9], ['Kaka', 10], ['Mausi', 11]],
+  bd: [['Riya', 2], ['Sakib', 1], ['Nusrat', 3], ['Arif', 4], ['Mim', 5], ['Tanvir', 6], ['Farhana', 7], ['Rafi', 0], ['Tania', 8], ['Imran', 9], ['Kaka', 10], ['Khala', 11]],
 };
 const BOT_NAMES = BOT_SETS.pk.map(b => b[0]);
 const TARGET = 52;
@@ -260,8 +260,9 @@ class Table {
   botAv(name) { const b = this.bots.find(b => b[0] === name); return b ? { a: b[1] } : null; }
   botName(seat) {
     const used = new Set(this.seats.map(s => s.name));
-    const b = this.bots.find(b => !used.has(b[0]));
-    return b ? b[0] : ('Bot ' + (seat + 1));
+    // Random pick (Nov 30 2026): the old fixed order only ever used the first names, so Kaka and Khala never sat at a table
+    const free = this.bots.filter(b => !used.has(b[0]));
+    return free.length ? free[Math.floor(Math.random() * free.length)][0] : ('Bot ' + (seat + 1));
   }
   isHuman(seat) {
     const s = this.seats[seat]; if (s.bot || !s.pid) return false;
@@ -594,6 +595,85 @@ class Table {
     const f = hand.filter(c => c.s === G.leadSuit); return f.length ? f : hand;
   }
 
+  // ---------- Kaka, the anari (Nov 30 2026, manager) ----------
+  // Kaka makes funny blunders: about 1 move in 4 against a real player, rarely (1 in 12, cards only) as a real player's partner.
+  // Never in the guided first hand, and never as a real player's partner when their team is behind near the end.
+  kakaRate(seat, kind) {
+    const G = this.G, s = this.seats[seat];
+    if (!s || !s.bot || s.name !== 'Kaka' || G.rigged) return 0;
+    if (!this.teamHasHuman(seat % 2)) return kind === 'bid' ? 1 / 10 : 1 / 4; // a wild bid costs a lot, so fewer of those
+    return kind === 'play' && !this.behind(seat % 2) ? 1 / 12 : 0;
+  }
+  kakaSays(seat, kind) {
+    if (Math.random() > 0.6) return; // not after every blunder, so it stays funny
+    const L = {
+      cut: ['Sorry beta, apna hi kaat diya 🙏', 'Arre, ye to apna tha! 🤦', 'Ohh sorry, main ne dekha hi nahi 🙈'],
+      trump: ['1 hi tha, chal diya 😅', 'Ohh sorry, main ne dekha hi nahi 🙈', 'Rung tha, socha chala doon 🤷'],
+      trumpCall: ['Oho, galat rung bol diya 🤦', 'Chashma ghar bhool aaya 👓'],
+      big: ['Main to samjha tha ye jeet jayega 😬', 'Ikka bacha ke rakhna tha… 😅'],
+      bid: ['Josh mein zyada bol diya 😅', 'Dekhna, ab to jeetenge… shayad 🙈'],
+      any: ['Arre! Ye kya ho gaya 😅', 'Ghalti se mistake ho gayi 🙈', 'Koi baat nahi, agli baar 😎'],
+    };
+    const pool = (L[kind] || []).concat(L.any), text = pool[Math.floor(Math.random() * pool.length)];
+    setTimeout(() => {
+      if (this.seats[seat] && this.seats[seat].name !== 'Kaka') return;
+      const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pid: 'bot:' + seat, name: 'Kaka', seat, text, ts: Date.now() };
+      this.chatLog.push(m); if (this.chatLog.length > 50) this.chatLog.shift();
+      for (const { socket, pid: vpid } of this.clients.values()) socket.emit('chat', this.chatEntry(m, vpid));
+    }, (2500 + Math.random() * 2500) * SPEED); // a few seconds later, like a real person typing
+  }
+  kakaBid(seat, r, options) {
+    const v = this.firstBotBid(seat, r), G = this.G;
+    if (Math.random() >= this.kakaRate(seat, 'bid') || (G.bid && G.bid.seat % 2 === seat % 2)) return v;
+    const over = v ? v + 1 : (G.bid ? G.bid.value : 5) + 1; // bids one more than his cards are worth, or bids on a weak hand
+    if (!options.includes(over) || over > 9) return v;
+    this.kakaSays(seat, 'bid'); return over;
+  }
+  kakaTrump(seat) {
+    const t = this.botTrump(seat), G = this.G;
+    if (Math.random() >= this.kakaRate(seat, 'trump') || G.supportSeat === seat) return t;
+    const h = G.players[seat].hand, next = SUITS.filter(s => s !== t).sort((a, b) => power(h, b) - power(h, a))[0]; // his second-best suit
+    this.kakaSays(seat, 'trumpCall'); return next;
+  }
+  kakaPlay(seat) {
+    const good = this.botPlay(seat), G = this.G;
+    if (Math.random() >= this.kakaRate(seat, 'play')) return good;
+    const legal = this.legalCards(G.players[seat].hand).filter(c => !isJ(c) && c.id !== good.id), T = G.trump, team = seat % 2;
+    if (!legal.length) return good;
+    const high = cs => cs.slice().sort((a, b) => ((a.s === T) - (b.s === T)) * 100 + (a.r - b.r)).pop();
+    const low = cs => cs.slice().sort((a, b) => ((a.s === T) - (b.s === T)) * 100 + (a.r - b.r))[0];
+    let bad = null, kind = 'any';
+    const trumps = legal.filter(c => c.s === T);
+    // Wasted trump (Nov 30 2026, manager): a trump played when it wasn't needed
+    if (trumps.length && good.s !== T && Math.random() < 0.4) {
+      const t = low(trumps);
+      if (!G.trick.length) bad = t;                                             // leads a trump for no reason
+      else if (G.leadSuit !== T) {
+        const cur = this.currentWinner();
+        if (cur.seat % 2 !== team && cur.card.s === T && !this.beats(t, cur.card)) bad = t;      // under-cuts: a smaller trump than the one already winning
+        else if (cur.seat % 2 === team) { bad = t; kind = 'cut'; }                               // cuts his own partner
+        else if (G.trick.length === G.n - 1 && !this.beats(good, cur.card) && this.beats(t, cur.card) && cur.card.r <= 6) bad = t; // trumps a tiny trick on the last card
+      }
+      if (bad && kind !== 'cut') kind = 'trump';
+    }
+    if (bad) { /* wasted trump chosen */ }
+    else if (!G.trick.length) { bad = high(legal); kind = 'big'; } // leads his best card for no reason
+    else {
+      const cur = this.currentWinner();
+      if (cur.seat % 2 === team) {
+        const cutOwn = G.leadSuit !== T && legal.filter(c => c.s === T && this.beats(c, cur.card));
+        if (cutOwn && cutOwn.length) { bad = low(cutOwn); kind = 'cut'; } // trumps his own partner's winning card
+        else { bad = high(legal); kind = 'big'; }                           // throws his Ace on partner's trick
+      } else {
+        const lose = legal.filter(c => !this.beats(c, cur.card)), win = legal.filter(c => this.beats(c, cur.card));
+        if (lose.length && good && this.beats(good, cur.card)) bad = high(lose);  // could win it, lets it go with a big card
+        else if (lose.length) { bad = high(lose); kind = 'big'; }               // wastes a high card under the winner
+        else if (win.length > 1) { bad = high(win); kind = 'big'; }             // wins with a much bigger card than needed
+      }
+    }
+    if (!bad || bad.id === good.id) return good;
+    this.kakaSays(seat, kind); return bad;
+  }
   // ---------- bots ----------
   botBid(seat, round) {
     const G = this.G, p = G.players[seat], h = p.hand.length, team = G.n / 2, per = 13 / G.n;
@@ -854,7 +934,7 @@ class Table {
       const cur = G.bid ? G.bid.value : 5;
       // The current holder may raise their own bid too (for example to change trump)
       const options = []; for (let v = Math.max(6, cur + 1); v <= maxV; v++) options.push(v);
-      const v = await this.ask(seat, 'bid', { kind: 'bid', round: r, options }, () => this.firstBotBid(seat, r),
+      const v = await this.ask(seat, 'bid', { kind: 'bid', round: r, options }, () => this.kakaBid(seat, r, options),
         val => val === 0 || val === null || options.includes(val));
       const val = v || null;
       G.hist.push({ r, seat, v: val }); this.rec({ t: 'b', r, s: seat, v: val });
@@ -896,7 +976,7 @@ class Table {
   async callTrump() {
     const G = this.G, seat = G.bid.seat;
     G.main = `Waiting for {n${seat}} to call trump`;
-    const s = await this.ask(seat, 'trump', { kind: 'trump', bid: G.bid.value, current: G.trump }, () => this.botTrump(seat), v => SUITS.includes(v));
+    const s = await this.ask(seat, 'trump', { kind: 'trump', bid: G.bid.value, current: G.trump }, () => this.kakaTrump(seat), v => SUITS.includes(v));
     const prev = G.trump; G.trump = s;
     const kind = !prev ? 'call' : prev !== s ? 'change' : 'keep';
     this.rec({ t: 't', s: seat, x: s, k: kind });
@@ -941,7 +1021,7 @@ class Table {
         G.main = `Waiting for {n${seat}} to play`;
         const legal = this.legalCards(G.players[seat].hand);
         const ids = legal.map(c => c.id);
-        const cardId = await this.ask(seat, 'play', { kind: 'play', legal: ids }, () => this.botPlay(seat).id, id => ids.includes(id));
+        const cardId = await this.ask(seat, 'play', { kind: 'play', legal: ids }, () => this.kakaPlay(seat).id, id => ids.includes(id));
         this.playCard(seat, G.players[seat].hand.find(c => c.id === cardId));
       }
       G.active = -1;
