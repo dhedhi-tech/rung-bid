@@ -665,8 +665,11 @@ class Table {
   kakaRate(seat, kind) {
     const G = this.G, s = this.seats[seat];
     if (!s || !s.bot || s.name !== 'Kaka' || G.rigged) return 0;
-    if (!this.teamHasHuman(seat % 2)) return kind === 'bid' ? 1 / 10 : 1 / 4; // a wild bid costs a lot, so fewer of those
-    return kind === 'play' && !this.behind(seat % 2) ? 1 / 12 : 0;
+    // Nov 30 2026 (manager: his team lost 5 of 7 games, Kaka broke 9 of 14 bids): no mistakes while his team holds
+    // the bid (no wrong trump, no card mistakes), no wild bids; while defending 1 in 8 (1 in 12 as a real player's partner)
+    if (kind !== 'play' || (G.bid && G.bid.seat % 2 === seat % 2)) return 0;
+    if (!this.teamHasHuman(seat % 2)) return 1 / 8;
+    return !this.behind(seat % 2) ? 1 / 12 : 0;
   }
   testerHere() { return !!this.isTester && this.seats.some(s => !s.bot && s.pid && this.isTester(s.pid)); }
   // At each game start: Kaka takes a bot seat when a closed tester is seated, and leaves when none is
