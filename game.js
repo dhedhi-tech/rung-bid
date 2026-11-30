@@ -514,8 +514,10 @@ class Table {
     if (guided) { try { askView = { ...askView, hint: this.coachHint(seat, kind) }; } catch (e) { console.error('coach', e); } }
     return new Promise((resolve, reject) => {
       let done = false;
-      const finish = val => { if (done) return; done = true; clearTimeout(timer); this.pending = null; G.deadline = 0; if (!this.alive) reject(new Abort()); else resolve(val); };
+      const finish = val => { if (done) return; done = true; clearTimeout(timer); clearTimeout(slowT); this.pending = null; G.deadline = 0; if (!this.alive) reject(new Abort()); else resolve(val); };
       const pl = this.players.get(this.seats[seat].pid);
+      const hands = this.handsOf ? this.handsOf(this.seats[seat].pid) : 99;
+      const slowT = kind === 'play' && hands >= 30 ? setTimeout(() => { if (!done) this.talkSlow(seat); }, ms * 0.6) : null; // never nag new players
       const timer = guided ? null : setTimeout(() => {
         finish(fallback());
         if (pl && (pl.missed = (pl.missed || 0) + 1) >= rule.miss) this.setAway(this.seats[seat].pid, true, 'missed');
@@ -554,11 +556,11 @@ class Table {
       hist: [], roundTrump: {}, main: '', deadline: 0, over: null, result: null,
     };
     this.phase = 'game'; this.running = true;
-    this.kakaSeat();
+    this.kakaSeat(); this.lastTalk = 0;
     this.teamLock = new Map(); this.seats.forEach((s, i) => { if (!s.bot && s.pid) this.lockTeam(s.pid, i); });
     this.checkAwaySwap();
     if (this.onGameStart) { try { this.onGameStart(); } catch (e) { console.error('stats', e); } }
-    this.run();
+    this.run(); this.talkStart();
   }
   async run() {
     try { while (this.alive) { await this.untilHumans(); const over = await this.playHand(); if (over) break; } }
@@ -596,6 +598,61 @@ class Table {
     const f = hand.filter(c => c.s === G.leadSuit); return f.length ? f : hand;
   }
 
+  // ---------- bot table talk (Nov 30 2026, manager; closed testers only for now) ----------
+  // Bots react to what just happened: game start, a cut or big win, a high bid, the hand result, a slow real player.
+  // "A little": ordinary moments rarely, big moments (sweep, bid broken, game over) nearly always; one bot line at a time.
+  talkOn() { return this.testerHere() && !this.guidedOn(); }
+  botsOf(team, not) { return this.seats.map((s, i) => s.bot && (team == null || i % 2 === team) && i !== not ? i : -1).filter(i => i >= 0); }
+  botTalk(seats, chance, lines, emo, big = false) {
+    if (!this.talkOn() || !seats.length || Math.random() >= chance) return false;
+    const now = Date.now(); if (now - (this.lastTalk || 0) < (big ? 2500 : 7000) * SPEED) return false;
+    this.lastTalk = now;
+    const seat = seats[Math.floor(Math.random() * seats.length)], text = lines ? lines[Math.floor(Math.random() * lines.length)] : null;
+    setTimeout(() => {
+      const st = this.seats[seat]; if (!st || !st.bot || !this.alive) return;
+      if (emo && (!text || Math.random() < 0.5)) { this.fx('react', { seat, emo }); this.rec({ t: 'e', s: seat, e: emo }); }
+      if (text) this.botChat(seat, text);
+    }, (1500 + Math.random() * 1500) * SPEED);
+    return true;
+  }
+  botChat(seat, text) {
+    const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pid: 'bot:' + seat, name: this.seats[seat].name, seat, text, ts: Date.now() };
+    this.chatLog.push(m); if (this.chatLog.length > 50) this.chatLog.shift();
+    for (const { socket, pid: vpid } of this.clients.values()) socket.emit('chat', this.chatEntry(m, vpid));
+  }
+  talkTrick(res) {
+    const G = this.G, w = G.trick.find(t => t.seat === res.credit) || res.show, team = res.team;
+    const human = !this.seats[res.credit].bot, cut = w && !isJ(w.card) && w.card.s === G.trump && G.leadSuit !== G.trump;
+    const mates = this.botsOf(team, res.credit), opps = this.botsOf(1 - team);
+    if (res.flipped) return this.botTalk(opps.concat(mates), 0.5, ['Joker ne pura khel palat diya! 😮', 'Ye joker kahan se aa gaya 😮'], '😮');
+    if (cut && human) return this.botTalk(mates, 0.5, ['Shabash! 👏', 'Wah, kya kaata hai 🔥', 'Zabardast cut! 🔥'], '👏');
+    if (cut) return this.botTalk(opps, 0.25, ['Arre, kaat diya yaar 😮', 'Ye rung kahan chhupa rakha tha 😮'], '😮');
+    if (human && w && w.card.r === 14) return this.botTalk(mates, 0.2, ['Achha khela 👍', 'Ikka sahi waqt pe 👏'], '👏');
+  }
+  talkBid() {
+    const G = this.G, b = G.bid; if (!b || b.value < 9) return;
+    const bt = b.seat % 2;
+    if (!this.botTalk(this.botsOf(1 - bt), 0.6, [`${b.value} ki boli! Dekhte hain kitna dum hai 😏`, `${b.value}? Itna josh! 😮`], '😮'))
+      this.botTalk(this.botsOf(bt, b.seat), 0.4, ['Hum hi jeetenge 💪', 'Fikar na karo, saath hain 💪'], '🔥');
+  }
+  talkHand(winner, kind, over) {
+    const G = this.G, gw = over ? (G.score > 0 ? 0 : 1) : null;
+    if (over) {
+      if (!this.botTalk(this.botsOf(gw), 0.9, ['GG! Mazaa aa gaya 👏', 'Kya game thi! GG 🔥'], '👏', true))
+        this.botTalk(this.botsOf(1 - gw), 0.9, ['GG, agli game humari 😤', 'Achha khele, GG 🙏'], '🙏', true);
+      return;
+    }
+    const L = {
+      sweep: [0.9, ['Saaf kar diya 🧹', 'Ek haath bhi nahi diya! 🔥'], '🔥'],
+      whitewash: [0.9, ['Whitewash! 😂', 'Ek haath bhi nahi bana unka 😂'], '😂'],
+      broken: [0.7, ['Boli tod di! 😂', 'Itni boli? Ab bhugto 😂'], '😂'],
+      made: [0.35, ['Ho gaya kaam ✅', 'Boli poori, shabash 👏'], '👏'],
+    }[kind];
+    if (L && this.botTalk(this.botsOf(winner), L[0], L[1], L[2], true)) return;
+    if (kind === 'broken' || kind === 'whitewash') this.botTalk(this.botsOf(1 - winner), 0.4, ['Koi baat nahi, agli baar 💪', 'Patte hi kharab the 😢'], '😢', true);
+  }
+  talkSlow(seat) { this.botTalk(this.botsOf(1 - seat % 2), 0.15, ['Jaldi karo bhai ⏳', 'Soch soch ke chalo, koi jaldi nahi 😄'], null); }
+  talkStart() { this.botTalk(this.botsOf(null), 0.8, ['Salam sab ko 👋', 'Chalo shuru karein! 🃏', 'Aaj to hum hi jeetenge 😎'], '👏', true); }
   // ---------- Kaka, the anari (Nov 30 2026, manager) ----------
   // Kaka makes funny blunders: about 1 move in 4 against a real player, rarely (1 in 12, cards only) as a real player's partner.
   // Never in the guided first hand, and never as a real player's partner when their team is behind near the end.
@@ -631,6 +688,7 @@ class Table {
       trumpCall: ['Oho, galat rung bol diya 🤦', 'Chashma ghar bhool aaya 👓'],
     };
     const pool = L[kind]; if (!pool) return;
+    this.lastTalk = Date.now(); // keep other bots quiet around Kaka's line
     const text = pool[Math.floor(Math.random() * pool.length)];
     setTimeout(() => {
       if (!this.seats[seat] || this.seats[seat].name !== 'Kaka') return;
@@ -1049,6 +1107,7 @@ class Table {
       else if (res.flipped) { this.log(`Joker flips the trick to {tl${res.team}}`); G.main = `Joker reverses it. {t${res.team}} take the trick, {v${res.lead}:lead:leads} next`; }
       else G.main = `{v${res.lead}:win:wins} the trick`;
       this.broadcast();
+      this.talkTrick(res);
       this.fx('trick', { team: res.team, credit: res.credit, lead: res.lead, flipped: res.flipped, showSeat: res.show.seat, showId: res.show.card.id });
       await this.sleep(PACE.trick + (res.flipped ? 500 : 0));
       // Remember the finished trick, so a phone that froze for a moment can still show it before it is cleared
@@ -1091,6 +1150,7 @@ class Table {
       const seats = this.seats.map((st, i) => ({ seat: i, pid: !st.bot && st.pid ? st.pid : null, team: i % 2 }));
       try { this.onHandEnd({ seats, winner, kind, bidSeat: G.bid.seat, over, gameWinner: over ? (G.score > 0 ? 0 : 1) : null, n: this.n }); } catch (e) { console.error('progress', e); }
     }
+    this.talkHand(winner, kind, over);
     this.broadcast(); this.fx('handEnd', { team: winner, kind, over, gameWinner: over ? (G.score > 0 ? 0 : 1) : null });
     if (over) return true;
     await new Promise(res => { const t = setTimeout(res, HAND_END_MS); this.waitNext = () => { clearTimeout(t); res(); }; });
@@ -1132,6 +1192,7 @@ class Table {
       await this.deal(plan[r - 1]);
       G.phase = 'bid'; G.acts = {};
       const raised = await this.biddingRound(r);
+      if (raised && r > 1) this.talkBid();
       if (raised || !G.trump) await this.callTrump();
       else { this.rec({ t: 't', s: G.bid.seat, x: G.trump, k: 'stay' }); this.log(`No raise. Trump stays ${SNAME[G.trump]}`); this.broadcast(); this.fx('trump', { s: G.trump, sub: 'No raise. Trump stays' }); await this.sleep(PACE.trump); }
       G.roundTrump[r] = { s: G.trump, seat: G.bid.seat, v: G.bid.value };
