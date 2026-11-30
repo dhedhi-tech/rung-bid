@@ -273,10 +273,12 @@
     announce('Hand replay', '▶', `Hand ${R.handNo}`, `${R.n} players${R.joker ? ' · Joker mode' : ''}`, '', 1800);
     await new Promise(r => setTimeout(r, 1900));
     if (!recording) return;
+    vlog(`playing ${frames.length} steps`);
     play(true); // resultCard() calls finishVideo() at the end
   }
   async function finishVideo() {
     if (!recording) return;
+    vlog('finishing');
     const Rec = plug('ScreenRec'), Sh = plug('Share');
     let res = null;
     try { res = await withTimeout(Rec.stop(), 20000, 'stop'); } catch (e) { vlog('stop failed: ' + (e && e.message || e)); }
@@ -289,7 +291,7 @@
     recording = null; clean = false;
     document.body.classList.remove('rp-clean', 'rp-recording');
   }
-  addEventListener('pagehide', () => { if (recording) { const Rec = plug('ScreenRec'); recording = null; if (Rec) Rec.stop().catch(() => {}); } });
+  addEventListener('pagehide', () => { if (recording) { vlog(`closed while recording at step ${at}/${frames.length - 1}`); const Rec = plug('ScreenRec'); recording = null; if (Rec) Rec.stop().catch(() => {}); } });
   addEventListener('keydown', e => { if (e.key === ' ') { e.preventDefault(); $('rpPlay').click(); } else if (e.key === 'ArrowRight') $('rpNext').click(); else if (e.key === 'ArrowLeft') $('rpBack').click(); });
   addEventListener('resize', () => { if (S) go(at, false); });
 })();
