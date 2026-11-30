@@ -225,7 +225,7 @@ function renderSeats() {
       + (p.voice ? `<span class="vmic" title="${p.voice.muted ? 'Mic off' : 'In voice chat'}">${p.voice.muted ? '🔇' : '🎙'}</span>` : '');
     const active = S.active === i && S.phase === 'game';
     // Watching: a Sit button right under each bot seat (manager, Nov 21 2026; was a list of names at the bottom)
-    const sit = !me0() && p.bot && !S.dup && (S.phase === 'game' || S.phase === 'over') && (S.lockTeam == null || p.real % 2 === S.lockTeam) ? `<button class="sit-btn" data-take="${p.real}">Sit</button>` : '';
+    const sit = !me0() && p.bot && !p.keep && !S.dup && (S.phase === 'game' || S.phase === 'over') && (S.lockTeam == null || p.real % 2 === S.lockTeam) ? `<button class="sit-btn" data-take="${p.real}">Sit</button>` : '';
     const tmr = active && deadlineAt ? `<span class="tmr" data-tmr><i></i></span>` : '';
     const talking = p.voice && !p.voice.muted && (talkers.has(p.voice.sid) || (i === 0 && me0() && V.talking));
     const bidding = active && (S.gphase === 'bid' || S.gphase === 'trump');

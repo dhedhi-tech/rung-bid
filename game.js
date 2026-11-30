@@ -138,6 +138,7 @@ class Table {
       if (other && other.connected) return 'Seat taken';
     }
     if (this.lockedOut(pid, seat)) return 'You can only sit with your own team until this game ends';
+    if (this.kakaKept(pid, seat)) return 'Kaka stays 😄 Please take another empty seat';
     if (p.seat != null && p.seat !== seat) {
       if (this.phase !== 'lobby') return 'You already have a seat';
       this.freeSeat(p.seat);
@@ -169,7 +170,12 @@ class Table {
   lockedTeam(pid) { if (!this.teamLock || this.phase !== 'game') return null; for (const k of this.lockKeys(pid)) if (this.teamLock.has(k)) return this.teamLock.get(k); return null; }
   lockedOut(pid, seat) { const t = this.lockedTeam(pid); return t != null && seat % 2 !== t; }
   // First free bot seat this person may take (own team only if locked)
-  freeSeatFor(pid) { return this.seats.findIndex((s, i) => s.bot && !this.lockedOut(pid, i)); }
+  freeSeatFor(pid) { return this.seats.findIndex((s, i) => s.bot && !this.lockedOut(pid, i) && !this.kakaKept(pid, i)); }
+  // Kaka's seat (Nov 30 2026, manager): nobody takes it while another bot seat they may sit on is free
+  kakaKept(pid, seat) {
+    const s = this.seats[seat]; if (!s || !s.bot || s.name !== 'Kaka') return false;
+    return this.seats.some((o, j) => j !== seat && o.bot && !this.lockedOut(pid, j));
+  }
   // Same person on a second phone or app (e.g. WhatsApp's browser): the seat they could take over
   sameNameSeat(pid) {
     const p = this.players.get(pid); if (!p || p.seat != null) return -1;
@@ -261,7 +267,7 @@ class Table {
   botName(seat) {
     const used = new Set(this.seats.map(s => s.name));
     // Random pick (Nov 30 2026): the old fixed order only ever used the first names, so Kaka and Khala never sat at a table
-    const free = this.bots.filter(b => !used.has(b[0]) && (b[0] !== 'Kaka' || this.testerHere()));
+    const free = this.bots.filter(b => !used.has(b[0]) && b[0] !== 'Kaka'); // Kaka only joins at game start (kakaSeat)
     return free.length ? free[Math.floor(Math.random() * free.length)][0] : ('Bot ' + (seat + 1));
   }
   isHuman(seat) {
@@ -421,7 +427,7 @@ class Table {
         const s = this.seats[(i + base) % n];
         const pl = s.pid && this.players.get(s.pid);
         const vc = s.pid && !s.bot ? [...this.voice.entries()].find(([, x]) => x.pid === s.pid) : null;
-        return { name: s.name, bot: s.bot, human: !s.bot, mid: !s.bot && s.pid ? this.midOf(s.pid) : null, connected: !!(pl && pl.connected && !pl.away), host: s.pid === this.hostId, real: (i + base) % n,
+        return { name: s.name, bot: s.bot, human: !s.bot, mid: !s.bot && s.pid ? this.midOf(s.pid) : null, connected: !!(pl && pl.connected && !pl.away), host: s.pid === this.hostId, real: (i + base) % n, keep: this.kakaKept(pid, (i + base) % n),
           voice: vc ? { sid: vc[0], muted: vc[1].muted } : null, lvl: !s.bot && s.pid && this.levelOf ? this.levelOf(s.pid) : null, av: !s.bot && s.pid && this.avOf ? this.avOf(s.pid) : s.bot ? this.botAv(s.name) : null };
       }),
       lobbyNames: [...this.players.values()].filter(x => x.connected && x.seat == null).map(x => x.name),
