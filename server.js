@@ -76,6 +76,13 @@ app.get('/config', (_req, res) => { res.set('Cache-Control', 'no-cache'); res.js
 // the site can't be fetched reliably from Claude's tools (an old cached /health was returned on Nov 23 2026)
 const playingNow = () => [...tables.values()].filter(t => t.phase === 'game' && [...t.players.values()].some(p => p.connected && p.seat != null && !(t.seats[p.seat] || {}).bot)).length;
 let liveLogAt = 0;
+// Share video diagnostics (Nov 30 2026): the replay page reports each step so a stuck recording shows in Render logs as [rpvid]
+const rpLogHits = new Map();
+app.post('/rp-log', express.json({ limit: '2kb' }), (req, res) => {
+  const ip = req.ip || '?', n = (rpLogHits.get(ip) || 0) + 1; rpLogHits.set(ip, n); if (rpLogHits.size > 500) rpLogHits.clear();
+  if (n <= 40) console.log('[rpvid]', String((req.body && req.body.m) || '').replace(/[^\w .:=,/()-]/g, '').slice(0, 200), '|', String(req.get('user-agent') || '').slice(-60));
+  res.sendStatus(204);
+});
 app.get('/health', (_req, res) => {
   const playing = playingNow();
   if (Date.now() - liveLogAt > 60e3) { liveLogAt = Date.now(); console.log(`[live] tables=${tables.size} playing=${playing}`); }

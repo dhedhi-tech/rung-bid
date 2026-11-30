@@ -216,7 +216,12 @@
   $('rpShare').onclick = shareSheet;
 
   /* ---------- share: video file or link (Nov 29 2026, manager) ---------- */
-  const plug = n => capPlugin(n) || (parent !== window && parent.Capacitor && parent.Capacitor.Plugins && parent.Capacitor.Plugins[n]) || null; // the replay may run in a frame
+  // The replay runs in a frame inside the app: always use the main page's Capacitor, because Android sends
+  // plugin answers to the main page and a call made from the frame's own copy may never get its answer (Nov 30 2026)
+  const topCap = () => { try { return window.top && window.top !== window && window.top.Capacitor; } catch (e) { return null; } };
+  const plug = n => { const T = topCap(); return (T && T.Plugins && T.Plugins[n]) || capPlugin(n) || null; };
+  const vlog = m => { try { fetch('/rp-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ m: String(m) }), keepalive: true }); } catch (e) {} };
+  const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' timeout')), ms))]);
   const replayLink = () => location.origin + '/?rp=' + encodeURIComponent(ID) + (ME >= 0 ? '&me=' + ME : '');
   const SHARE_TEXT = `Watch this hand of Patta Party 🃏 Play free: https://www.pattaparty.com/get?ref=share_replay`;
   function shareSheet() {
@@ -242,6 +247,7 @@
   }
   async function makeVideo() {
     const Rec = plug('ScreenRec');
+    vlog(`tap native=${NATIVE_APP ? 1 : 0} rec=${Rec ? 1 : 0} frame=${window.top !== window ? 1 : 0} top=${topCap() ? 1 : 0}`);
     if (!NATIVE_APP || !Rec) {
       openModal('rpshare', NATIVE_APP
         ? `<h2>Update the app</h2><p class="hint">Video sharing needs the latest Patta Party app. Update it from Google Play, then try again.</p>
@@ -256,8 +262,13 @@
     recording = { at: Date.now() };
     clean = true; document.body.classList.add('rp-clean', 'rp-recording');
     go(0, false);
-    try { await Rec.start({ audio: true }); }
-    catch (e) { endRecording(); toast(/cancel/i.test(String(e && e.message)) ? 'Video cancelled' : 'Could not make the video on this phone. Try Copy link.'); return; }
+    try { await withTimeout(Rec.start({ audio: true }), 45000, 'start'); vlog('started'); }
+    catch (e) {
+      const msg = String(e && e.message || e); vlog('start failed: ' + msg);
+      if (/timeout/.test(msg)) try { Rec.stop().catch(() => {}); } catch (x) {}
+      endRecording(); go(0, false);
+      toast(/cancel/i.test(msg) ? 'Video cancelled' : 'Could not start the video on this phone. Try Copy link.'); return;
+    }
     await new Promise(r => setTimeout(r, 800)); // Android's "Start recording?" box closes
     announce('Hand replay', '▶', `Hand ${R.handNo}`, `${R.n} players${R.joker ? ' · Joker mode' : ''}`, '', 1800);
     await new Promise(r => setTimeout(r, 1900));
@@ -268,10 +279,11 @@
     if (!recording) return;
     const Rec = plug('ScreenRec'), Sh = plug('Share');
     let res = null;
-    try { res = await Rec.stop(); } catch (e) {}
+    try { res = await withTimeout(Rec.stop(), 20000, 'stop'); } catch (e) { vlog('stop failed: ' + (e && e.message || e)); }
     endRecording();
     if (!res || !res.path) { toast('Could not make the video on this phone. Try Copy link.'); return; }
-    try { await Sh.share({ title: 'Patta Party hand replay', text: SHARE_TEXT, files: [res.path], dialogTitle: 'Share video' }); } catch (e) {} // closed the share menu
+    vlog('stopped audio=' + (res.audio ? 1 : 0));
+    try { await Sh.share({ title: 'Patta Party hand replay', text: SHARE_TEXT, files: [res.path], dialogTitle: 'Share video' }); vlog('shared'); } catch (e) { vlog('share closed: ' + (e && e.message || e)); } // closed the share menu
   }
   function endRecording() {
     recording = null; clean = false;
