@@ -626,7 +626,16 @@ class Table {
     this.chatLog.push(m); if (this.chatLog.length > 50) this.chatLog.shift();
     for (const { socket, pid: vpid } of this.clients.values()) socket.emit('chat', this.chatEntry(m, vpid));
   }
+  kakaTrickEnd() {
+    const G = this.G, k = G.kakaLed; G.kakaLed = null; if (!k) return false;
+    const mates = G.trick.filter(t => t.seat !== k.seat && t.seat % 2 === k.seat % 2 && !isJ(t.card) && t.card.s === G.trump && t.card.r >= 11);
+    if (!mates.length) return false;
+    this.lastTalk = Date.now();
+    setTimeout(() => { if (this.seats[k.seat] && this.seats[k.seat].name === 'Kaka') this.botChat(k.seat, '1 hi hukum tha, chala diya 😅'); }, 1200 * SPEED);
+    return true;
+  }
   talkTrick(res) {
+    if (this.kakaTrickEnd()) return;
     const G = this.G, w = G.trick.find(t => t.seat === res.credit) || res.show, team = res.team;
     const human = !this.seats[res.credit].bot, cut = w && !isJ(w.card) && w.card.s === G.trump && G.leadSuit !== G.trump;
     const mates = this.botsOf(team, res.credit), opps = this.botsOf(1 - team);
@@ -684,8 +693,7 @@ class Table {
     const c = card ? RL(card.r) + SYM[card.s] : '';
     const L = {
       cutOwn: ['Ohh sorry, apna hi kaat diya 🙏', 'Arre, ye to saathi ka haath tha! 🤦', 'Main ne dekha hi nahi ke apna jeet raha hai 🙈'],
-      leadTrump1: [`1 hi rung tha, ${c} chal diya 😅`, '1 hi hukum tha, chala diya 😅'],
-      oneTrump: ['1 hi hukum tha, chala diya 😅'], // manager's line (Dec 1 2026): his only trump, played against the run of play
+      leadTrump1: [`1 hi rung tha, ${c} chal diya 😅`],
       leadTrump: [`Rung tha, socha ${c} chala doon 🤷`, 'Bina wajah rung chal diya 🙈'],
       underCut: ['Ohh, unka rung bara tha, main ne dekha hi nahi 🙈', `Mera ${c} chhota nikla 😅`],
       tinyTrump: [`Itne chhote haath pe ${c} laga diya 🤦`, 'Rung zaya kar diya 😅'],
@@ -755,7 +763,9 @@ class Table {
       }
     }
     if (!bad || bad.id === good.id) return good;
-    if (['cutOwn', 'underCut', 'tinyTrump'].includes(kind) && G.players[seat].hand.filter(c => c.s === T).length === 1 && Math.random() < 0.6) kind = 'oneTrump';
+    // Leading his only trump: wait for the end of the trick; if it pulled a good trump (J or higher) out of a partner,
+    // he says the manager's line (Dec 1 2026) '1 hi hukum tha, chala diya' (kakaTrickEnd)
+    if (kind === 'leadTrump1') { G.kakaLed = { seat }; return bad; }
     this.kakaSays(seat, kind, bad); return bad;
   }
   // ---------- bots ----------
