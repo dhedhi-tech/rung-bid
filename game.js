@@ -563,6 +563,7 @@ class Table {
     };
     this.phase = 'game'; this.running = true;
     this.kakaSeat(); this.lastTalk = 0;
+    { const x = Math.random(); this.kakaLeft = x < 0.45 ? 0 : x < 0.9 ? 1 : 2; } // ~0.65 Kaka mistakes per game
     this.teamLock = new Map(); this.seats.forEach((s, i) => { if (!s.bot && s.pid) this.lockTeam(s.pid, i); });
     this.checkAwaySwap();
     if (this.onGameStart) { try { this.onGameStart(); } catch (e) { console.error('stats', e); } }
@@ -674,11 +675,12 @@ class Table {
   kakaRate(seat, kind) {
     const G = this.G, s = this.seats[seat];
     if (!s || !s.bot || s.name !== 'Kaka' || G.rigged) return 0;
-    // Nov 30 2026 (manager: his team lost 5 of 7 games, Kaka broke 9 of 14 bids): no mistakes while his team holds
-    // the bid (no wrong trump, no card mistakes), no wild bids; while defending 1 in 8 (1 in 12 as a real player's partner)
-    if (kind !== 'play' || (G.bid && G.bid.seat % 2 === seat % 2)) return 0;
-    if (!this.teamHasHuman(seat % 2)) return 1 / 8;
-    return !this.behind(seat % 2) ? 1 / 12 : 0;
+    // Dec 1 2026 (manager: not predictable, a surprise once or twice in two or three games): each game gets 0, 1 or 2
+    // mistakes (`kakaLeft`, set in newGame), spread over random moves. Also while his team holds the bid, but half as often.
+    // No wild bids, no wrong trump (his broken bids cost too much, Nov 30). Never as a real player's partner when behind late.
+    if (kind !== 'play' || !(this.kakaLeft > 0)) return 0;
+    if (this.teamHasHuman(seat % 2) && this.behind(seat % 2)) return 0;
+    return G.bid && G.bid.seat % 2 === seat % 2 ? 1 / 40 : 1 / 20;
   }
   testerHere() { return !!this.isTester && this.seats.some(s => !s.bot && s.pid && this.isTester(s.pid)); }
   // At each game start: Kaka takes a bot seat when a closed tester is seated, and leaves when none is
@@ -702,6 +704,9 @@ class Table {
       letGo: ['Ye haath to mera tha, chhor diya 🙈', 'Ohh, main jeet sakta tha! 😅'],
       wasteBig: [`${c} zaya ho gaya 😬`, `Bekaar mein ${c} daal diya 🤦`],
       overWin: [`Itna bara ${c} lagane ki zaroorat nahi thi 😅`],
+      jokerCut: ['Arre kaata tha, mujhe nazar nahi aaya 🙈', 'Arre, apne ne kaata tha! 🤦'],
+      jokerAce: [`Acha ${c} hamara tha, dekha nahi 🙈`, 'Acha Ikka hamara tha, dekha nahi 😅'],
+      jokerOwn: ['Arre, ye to apna haath tha! 🤦', 'Joker galat jagah chala gaya 😅'],
       bid: ['Josh mein zyada bol diya 😅', 'Dekhna, ab to jeetenge… shayad 🙈'],
       trumpCall: ['Oho, galat rung bol diya 🤦', 'Chashma ghar bhool aaya 👓'],
     };
@@ -730,8 +735,20 @@ class Table {
   }
   kakaPlay(seat) {
     const good = this.botPlay(seat), G = this.G;
-    if (Math.random() >= this.kakaRate(seat, 'play')) return good;
-    const legal = this.legalCards(G.players[seat].hand).filter(c => !isJ(c) && c.id !== good.id), T = G.trump, team = seat % 2;
+    const rate = this.kakaRate(seat, 'play'); if (!rate) return good;
+    const all = this.legalCards(G.players[seat].hand), T = G.trump, team = seat % 2;
+    const legal = all.filter(c => !isJ(c) && c.id !== good.id);
+    // Joker on his own team's winning trick (flips it to the opponents). The chance is rare, so take it 1 time in 3.
+    const jk = all.find(c => isJ(c));
+    if (jk && G.trick.length && !isJ(good) && !this.jokerCount() && Math.random() < 1 / 3) {
+      const w = this.currentWinner();
+      if (w.seat % 2 === team && w.seat !== seat && !isJ(w.card)) {
+        this.kakaLeft--;
+        const kind = w.card.s === T && G.leadSuit !== T ? 'jokerCut' : w.card.r === 14 ? 'jokerAce' : 'jokerOwn';
+        this.kakaSays(seat, kind, w.card); return jk;
+      }
+    }
+    if (Math.random() >= rate) return good;
     if (!legal.length) return good;
     const ord = cs => cs.slice().sort((a, b) => ((a.s === T) - (b.s === T)) * 100 + (a.r - b.r));
     const high = cs => ord(cs).pop(), low = cs => ord(cs)[0];
@@ -765,6 +782,7 @@ class Table {
     if (!bad || bad.id === good.id) return good;
     // Leading his only trump: wait for the end of the trick; if it pulled a good trump (J or higher) out of a partner,
     // he says the manager's line (Dec 1 2026) '1 hi hukum tha, chala diya' (kakaTrickEnd)
+    this.kakaLeft--;
     if (kind === 'leadTrump1') { G.kakaLed = { seat }; return bad; }
     this.kakaSays(seat, kind, bad); return bad;
   }
