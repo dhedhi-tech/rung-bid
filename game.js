@@ -684,7 +684,8 @@ class Table {
     const c = card ? RL(card.r) + SYM[card.s] : '';
     const L = {
       cutOwn: ['Ohh sorry, apna hi kaat diya 🙏', 'Arre, ye to saathi ka haath tha! 🤦', 'Main ne dekha hi nahi ke apna jeet raha hai 🙈'],
-      leadTrump1: [`1 hi rung tha, ${c} chal diya 😅`],
+      leadTrump1: [`1 hi rung tha, ${c} chal diya 😅`, '1 hi hukum tha, chala diya 😅'],
+      oneTrump: ['1 hi hukum tha, chala diya 😅'], // manager's line (Dec 1 2026): his only trump, played against the run of play
       leadTrump: [`Rung tha, socha ${c} chala doon 🤷`, 'Bina wajah rung chal diya 🙈'],
       underCut: ['Ohh, unka rung bara tha, main ne dekha hi nahi 🙈', `Mera ${c} chhota nikla 😅`],
       tinyTrump: [`Itne chhote haath pe ${c} laga diya 🤦`, 'Rung zaya kar diya 😅'],
@@ -754,6 +755,7 @@ class Table {
       }
     }
     if (!bad || bad.id === good.id) return good;
+    if (['cutOwn', 'underCut', 'tinyTrump'].includes(kind) && G.players[seat].hand.filter(c => c.s === T).length === 1 && Math.random() < 0.6) kind = 'oneTrump';
     this.kakaSays(seat, kind, bad); return bad;
   }
   // ---------- bots ----------
