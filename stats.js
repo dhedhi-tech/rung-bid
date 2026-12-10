@@ -176,6 +176,8 @@ async function report() {
     const ids = [...new Set((first || []).map(f => f.uid).filter(Boolean))];
     if (ids.length) { const pr = (await sb(`/rest/v1/profiles?select=id,name,created_at&id=in.(${ids.map(encodeURIComponent).join(',')})`)).data || [];
       const by = new Map(pr.map(p => [p.id, p])); for (const f of first) { const p = by.get(f.uid); if (p) { f.acct = p.name; f.acct_at = p.created_at; } } }
+    // Account older than this 'first game' = a returning player on a new phone, not a new player (Dec 10 2026)
+    if (first) first = first.filter(f => !(f.acct_at && f.started_at && new Date(f.acct_at) < new Date(f.started_at) - 864e5));
   } catch (e) {}
   let sources = null;
   try {

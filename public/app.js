@@ -26,7 +26,7 @@ let myName = store.get('rb-name') || '';
 let tableCode = (new URLSearchParams(location.search).get('t') || '').toUpperCase() || null;
 // Hand replay (Nov 29 2026): /?rp=<id>&me=<seat> plays a saved hand on this same game screen (replay-play.js), no server game
 const RP_ID = (new URLSearchParams(location.search).get('rp') || '').replace(/[^\w-]/g, '').slice(0, 30) || null;
-let homeN = 4, homeJ = false, homeL = 10, homePub = true, homeCoach = true, homeSwap = false;
+let homeN = 4, homeJ = false, homeL = 6, homePub = true, homeCoach = true, homeSwap = false; // Quick (6 hands) by default (manager, Dec 10 2026)
 const limitName = l => (l === 6 ? 'Quick · 6 hands' : l === 10 ? 'Normal · 10 hands' : 'Full · no hand limit');
 
 /* ---------- sound ---------- */
@@ -888,7 +888,10 @@ function gotProfile(p, daily) {
   PROFILE = p; GPROF = null;
   { const local = +(store.get('rb-skill') || 0); // progress made as a guest moves into the account
     if (local > (p.skill || 0)) { p.skill = local; send('skill', local); } else store.set('rb-skill', String(p.skill || 0)); }
-  if (!myName && p.name) setName(p.name.split(' ')[0]);
+  // Still on the automatic 'Guest NNN' name: use the account name (Dec 10 2026)
+  if ((!myName || /^Guest \d+$/.test(myName)) && p.name) setName(p.name.split(' ')[0]);
+  // An account that has already played (e.g. reinstalled the app): no tutorial first game on this phone
+  if ((p.hands > 0 || p.games > 0) && store.get('rb-first') !== 'done') { store.set('rb-first', 'done'); store.set('rb-started', '1'); }
   { const n = $('nudge'); if (n) n.remove(); }
   applyFelt(); renderChip();
   if (modalKind === 'profile') profileSheet();
