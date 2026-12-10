@@ -39,6 +39,10 @@ button{width:100%;padding:12px;border:0;border-radius:10px;background:var(--acc)
 .apptag{display:inline-block;font-size:11px;font-weight:800;background:#2e7d5b;color:#fff;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:middle}
 td.away3{color:#f4a93a;font-weight:700}td.away7{color:#ff6b6b;font-weight:800}td.today{color:#5fd39a;font-weight:700}
 .find{display:flex;gap:8px;margin:0 0 4px}.find input{margin:0;padding:10px 12px;font-size:15px}.find button{width:auto;padding:10px 16px}
+
+.pg{border-top:1px solid rgba(255,255,255,.08);padding:8px 0}.rpls{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.rpl{font-size:12px;padding:4px 8px;border-radius:8px;text-decoration:none;color:inherit;background:rgba(255,255,255,.07);white-space:nowrap}
+.rpl.w{border-left:3px solid #3fb36b}.rpl.l{border-left:3px solid #e0564f}
 [data-find]{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 #pcard{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;z-index:50;overflow:auto}
 #pcard[hidden]{display:none}
@@ -121,12 +125,24 @@ async function findPlayer(q) {
   pcard.hidden = false; pcard.innerHTML = '<div class="pc"><div class="sub">Looking for ' + esc(q) + '…</div></div>';
   let j; try { const r = await fetch('/admin/player?q=' + encodeURIComponent(q), { headers: { 'x-admin-key': key } }); j = await r.json(); } catch (e) { j = { list: [], error: 'Could not reach the server' }; }
   const L = j.list || [];
+  // Last games + hand replay links (Dec 11 2026). Replays open in a new tab from the player's own seat
+  const SY = { S: '♠', H: '♥', D: '♦', C: '♣' };
+  const gamesHTML = p => { const G = p.last || []; if (!G.length) return '<div class="sub">No games in the last 7 days.</div>';
+    return '<h3 style="margin:12px 0 4px">Last games</h3>' + G.map(g => { const mt = g.me % 2, mine = g.score * (mt ? -1 : 1);
+      const when = new Date(g.at || g.upd).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      const team = t => (g.seats || []).filter((_, i) => i % 2 === t).map(s => esc(s.name)).join(', ');
+      const res = g.over ? (mine > 0 ? 'Won by ' + mine : 'Lost by ' + (-mine)) : 'Not finished, ' + (mine > 0 ? 'ahead ' + mine : mine < 0 ? 'behind ' + (-mine) : 'level');
+      const hands = (g.hands || []).map(h => { const won = h.winner === mt, tag = h.kind === 'sweep' ? '🧹 ' : h.kind === 'whitewash' ? '⚪ ' : '';
+        return `<a class="rpl ${won ? 'w' : 'l'}" target="_blank" rel="noopener" href="/?rp=${encodeURIComponent(h.id)}&me=${g.me}">▶ H${h.h} ${tag}${esc(h.bidder)} ${h.v}${SY[h.trump] || ''} ${h.kind === 'broken' ? 'broken' : 'made'}</a>`; }).join('');
+      return `<div class="pg"><div><b>${esc(when)}</b> · ${g.n}p ${g.joker ? 'Joker' : 'Classic'} ${g.limit === 6 ? 'Quick' : g.limit === 10 ? 'Normal' : 'Full'} · ${res} · ${(g.hands || []).length} hands</div>
+        <div class="sub">Team: ${team(mt)} · Vs: ${team(1 - mt)}</div><div class="rpls">${hands}</div></div>`; }).join(''); };
   const one = p => `<div class="pc-one"><div><span class="pc-name">${esc(p.name || '?')}</span> ${p.guest ? '<small>Guest (not signed in)</small>' : '<small>✔ Google account</small>'}${p.app ? ' <span class="apptag">App</span>' : ''}</div>
     <div class="grid">
       <div class="tile"><b>${num(p.level)}</b><span>level</span></div><div class="tile"><b>${num(p.xp)}</b><span>XP</span></div><div class="tile"><b>${num(p.coins)}</b><span>coins</span></div>
       <div class="tile"><b>${num(p.games)}</b><span>games</span></div><div class="tile"><b>${num(p.wins)}</b><span>wins (${pct2(num(p.wins), num(p.games))})</span></div><div class="tile"><b>${num(p.sweeps)}</b><span>sweeps</span></div>
       <div class="tile"><b>${num(p.hands)}</b><span>hands</span></div><div class="tile"><b>${num(p.hand_wins)}</b><span>hands won (${pct2(num(p.hand_wins), num(p.hands))})</span></div><div class="tile"><b>${num(p.bids_made)}/${num(p.bids_total)}</b><span>bids made</span></div>
     </div>
+    ${gamesHTML(p)}
     <div class="sub">Joined ${p.created_at ? esc(new Date(p.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })) : '?'} · Played ${num(p.days)} day${num(p.days) === 1 ? '' : 's'}${p.last_day ? ', last ' + dd(String(p.last_day).slice(0, 10)) : ''}</div></div>`;
   pcard.innerHTML = `<div class="pc"><div class="top"><div class="sub">${L.length ? L.length + ' found for “' + esc(q) + '”' : ''}</div><button class="x" id="pcX">Close</button></div>
     ${j.error ? '<div class="note">' + esc(j.error) + '</div>' : ''}${L.length ? L.map(one).join('') : '<div>No player named “' + esc(q) + '”.</div>'}</div>`;

@@ -719,7 +719,12 @@ app.delete('/admin/stickers/:id', async (req, res) => {
 
 app.get('/admin/player', async (req, res) => {
   if (!adminGate(req, res)) return;
-  try { const list = await S.findPlayer(req.query.q); res.json({ list: list.map(r => ({ ...r, level: A.levelOf(r.xp || 0) })) }); }
+  try {
+    const list = await S.findPlayer(req.query.q);
+    // Last games with hand replays (kept 7 days): guests by phone id, accounts by account id (Dec 11 2026)
+    const games = await Promise.all(list.map(r => RP.myGames(r.guest ? r.id : '-', r.guest ? null : r.id, 8).catch(() => [])));
+    res.json({ list: list.map((r, i) => ({ ...r, level: A.levelOf(r.xp || 0), last: games[i] })) });
+  }
   catch (e) { console.error('admin player', e.message); res.json({ list: [], error: 'Could not search players' }); }
 });
 app.get('/admin/reports', async (req, res) => {
