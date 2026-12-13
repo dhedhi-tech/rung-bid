@@ -267,9 +267,11 @@ button:focus-visible{outline:2px solid var(--team-a);outline-offset:2px}
 #sheet .field{margin-bottom:6px}
 /* Lobby: Start game always visible at the bottom of the sheet, even with 8 seats */
 /* Tutorial switch (practice with bots): top right of the table */
-.tut-switch{position:absolute;top:44px;left:0;z-index:3;display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 10px 6px 12px;font-size:13px;font-weight:700;color:var(--fg)}
+.tut-switch{position:absolute;top:2px;right:0;z-index:3;display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 10px 6px 12px;font-size:13px;font-weight:700;color:var(--fg)}
 .tut-switch .sw{width:30px;height:17px;border-radius:9px;background:#56636a;position:relative;transition:background .2s}.tut-switch .sw i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:left .2s}
 .tut-switch .st{font-size:11px;color:var(--muted);min-width:22px}.tut-switch.on{border-color:#ffd166}.tut-switch.on .sw{background:#f5a623}.tut-switch.on .sw i{left:15px}.tut-switch.on .st{color:#ffd166}
+/* Tutorial switch sits top-right, across from Invite (Dec 13 2026: on the left it covered the partner's seat and played card). Small phones: no ON/OFF word (the switch colour shows it), so it stays clear of the partner */
+@media (max-width:420px){.tut-switch .st{display:none}.tut-switch{padding-right:8px}}
 /* Coach arrow pointing at the card or button to tap */
 .coach-arrow{position:fixed;z-index:30;pointer-events:none;font-size:34px;line-height:1;transform:translate(-50%,-100%);animation:carrow .9s ease-in-out infinite;filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}
 @keyframes carrow{0%,100%{margin-top:-4px}50%{margin-top:6px}}
