@@ -244,8 +244,12 @@ function skillOf(p) {
   return k != null ? k : ((p.games || 0) >= 5 ? 2 : (p.hands || 0) >= 5 ? 1 : 0); // 5 hands played (Nov 26 2026)
 }
 function setSkill(p, k) { if (k <= skillOf(p)) return false; p.equipped = { ...(p.equipped || {}), skill: k }; if (!p._unsaved) save(p); return true; } // a new guest is saved only once they play
-// Closed testers: Google accounts made before Play production (Nov 14 2026). They get beta features first (Khul).
-function isTester(p) { return !!(p && !p._guest && p.created_at && p.created_at < '2026-11-14'); }
+// Closed testers: Google accounts made before Play production (Nov 14 2026), plus accounts the manager adds below.
+// They get beta features first (Khul), Kaka and bot table talk.
+const EXTRA_TESTERS = new Set([
+  '02982fac-b09c-4fcd-a6c8-3d4cc8b35a6a', // Abdul Rehman (Rahim Yar Khan, suggested Khul), added Dec 13 2026
+]);
+function isTester(p) { return !!(p && !p._guest && ((p.created_at && p.created_at < '2026-11-14') || EXTRA_TESTERS.has(String(p.id)))); }
 function view(p) {
   if (!p) return null;
   const L = levelOf(p.xp), base = xpForLevel(L), next = xpForLevel(L + 1);
