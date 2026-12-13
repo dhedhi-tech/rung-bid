@@ -66,11 +66,12 @@ function perms(a) { if (a.length < 2) return [a]; return a.flatMap((x, i) => per
 class Abort extends Error {}
 
 class Table {
-  constructor(code, { n, joker, hostId, limit, pub, swap, region }, io) {
+  constructor(code, { n, joker, hostId, limit, pub, swap, region, khul }, io) {
     this.code = code; this.io = io; this.pub = !!pub; // pub: listed in Open tables on the home screen
     this.swap = !!swap && !pub; // link-only tables: a human bidder who fails swaps out for the first person on the waiting list
     this.waitList = [];        // audience waiting for a seat (player ids, first in line first)
     this.n = n; this.joker = !!joker; this.hostId = hostId; this.createdAt = Date.now();
+    this.khul = !!khul && n === 4; // Khul mode (testers' beta, Dec 2026): 4 players only for now
     this.limit = [0, 6, 10].includes(limit) ? limit : 10; // hand limit: 6 quick, 10 normal, 0 = no limit
     this.alive = true; this.running = false; this.phase = 'lobby';
     this.bots = BOT_SETS[region] || BOT_SETS.pk;
@@ -282,7 +283,7 @@ class Table {
     if (on) {
       if (p.away) return null;
       p.away = why; p.awaySince = Date.now(); p.missed = 0;
-      if (this.pending && this.pending.seat === p.seat) this.pending.timeoutSoon();
+      if (this.pending && this.ctrl(this.pending.seat) === p.seat) this.pending.timeoutSoon();
     } else {
       if (!p.away) return null;
       p.away = null; p.missed = 0;
@@ -322,7 +323,7 @@ class Table {
   // ---------- guided practice (coach) ----------
   // Only while one real player is seated (the whole game; only hand 1 is rigged)
   guidedOn() {
-    return this.guided && this.G && this.seats.filter((_, i) => this.isHuman(i)).length === 1;
+    return this.guided && !this.khul && this.G && this.seats.filter((_, i) => this.isHuman(i)).length === 1;
   }
   coachWait() {
     if (!this.hold || !this.guidedOn()) return Promise.resolve();
@@ -339,7 +340,7 @@ class Table {
   // Up to 3 hints still count as winning on your own; more and the game won't level you up.
   hint(pid) {
     const p = this.players.get(pid), P = this.pending;
-    if (!p || p.seat == null || !P || P.seat !== p.seat || this.pub || this.seats.filter((_, i) => this.isHuman(i)).length !== 1) return null;
+    if (!p || p.seat == null || !P || P.seat !== p.seat || this.pub || this.khul || this.seats.filter((_, i) => this.isHuman(i)).length !== 1) return null;
     this.hintsUsed = (this.hintsUsed || 0) + 1;
     if (this.hintsUsed > 3) this.coachUsed = true;
     try { return { kind: P.kind, hint: this.coachHint(P.seat, P.kind), left: Math.max(0, 3 - this.hintsUsed) }; } catch (e) { return null; }
@@ -347,7 +348,7 @@ class Table {
   coach(pid, msg) {
     const p = this.players.get(pid); if (!p || p.seat == null || !msg) return;
     if (msg.off) { this.guided = false; this.setHold(false); this.broadcast(); return; }
-    if (msg.on) { if (!this.pub) { this.guided = true; this.coachUsed = true; this.broadcast(); } return; } // coach back on (private tables; works while you play alone with bots)
+    if (msg.on) { if (!this.pub && !this.khul) { this.guided = true; this.coachUsed = true; this.broadcast(); } return; } // coach back on (private tables; works while you play alone with bots)
     this.setHold(!!msg.hold);
   }
   // First coached hand: bots keep the bidding small so the new player can take it in round 3.
@@ -421,7 +422,7 @@ class Table {
     const rotTeam = t => (t - base % 2 + 2) % 2;
     const flip = base % 2 === 1 ? -1 : 1;
     const v = {
-      code: this.code, n, joker: this.joker, guided: this.guided, coachable: !this.pub && this.seats.filter((_, i) => this.isHuman(i)).length === 1, limit: this.limit, phase: this.phase, me: me < 0 ? null : 0, spectator: me < 0,
+      code: this.code, n, joker: this.joker, khul: this.khul, guided: this.guided, coachable: !this.pub && !this.khul && this.seats.filter((_, i) => this.isHuman(i)).length === 1, limit: this.limit, phase: this.phase, me: me < 0 ? null : 0, spectator: me < 0,
       isHost: pid === this.hostId,
       seats: Array.from({ length: n }, (_, i) => {
         const s = this.seats[(i + base) % n];
@@ -456,8 +457,9 @@ class Table {
       main: this.fmt(G.main, me), log: G.log.map(l => this.fmt(l, me)),
       deadline: G.deadline ? Math.max(0, G.deadline - Date.now()) : 0,
       over: G.over || null,
+      open: G.dummy != null ? { seat: rot(G.dummy), hand: G.players[G.dummy].hand } : null, // Khul: the partner's open cards
     });
-    if (this.pending && this.pending.seat === me && me >= 0) v.ask = this.pending.askView;
+    if (this.pending && me >= 0 && this.ctrl(this.pending.seat) === me) v.ask = this.pending.seat === me ? this.pending.askView : { ...this.pending.askView, open: true };
     if (G.result) v.result = this.resultView(G.result, me, base);
     return v;
   }
@@ -466,7 +468,7 @@ class Table {
     return {
       title: this.fmt(R.title, me), winner: rotTeam(R.winner), pts: R.pts, contract: R.contract, bidder: this.fmt(`{n${R.bidSeat}}`, me),
       tricks: [R.tricks[base % 2], R.tricks[1 - base % 2]], next: R.next != null ? this.fmt(`{n${R.next}}`, me) : null,
-      kind: R.kind, replay: R.replay || null, replays: R.over ? (this.replays || []).map(x => ({ ...x, winner: rotTeam(x.winner) })) : null, over: R.over, byLimit: !!R.byLimit, deciderNext: !!R.deciderNext, endsAt: R.endsAt ? Math.max(0, R.endsAt - Date.now()) : 0, handNo: R.handNo,
+      kind: R.kind, all13: !!R.all13, replay: R.replay || null, replays: R.over ? (this.replays || []).map(x => ({ ...x, winner: rotTeam(x.winner) })) : null, over: R.over, byLimit: !!R.byLimit, deciderNext: !!R.deciderNext, endsAt: R.endsAt ? Math.max(0, R.endsAt - Date.now()) : 0, handNo: R.handNo,
     };
   }
   broadcast() {
@@ -507,26 +509,26 @@ class Table {
     return this.askNow(seat, kind, askView, fallback, valid);
   }
   askNow(seat, kind, askView, fallback, valid) {
-    const G = this.G;
+    const G = this.G, cs = this.ctrl(seat); // cs = who decides (Khul: the bid winner plays the open hand)
     G.active = seat;
-    if (!this.isHuman(seat)) {
+    if (!this.isHuman(cs)) {
       G.deadline = 0; this.broadcast();
       return this.sleep(PACE.bot).then(() => fallback());
     }
     const guided = this.guidedOn();
-    const rule = turnRule(this.handsOf ? this.handsOf(this.seats[seat].pid) : 99); // new players get more time (server sets handsOf)
+    const rule = turnRule(this.handsOf ? this.handsOf(this.seats[cs].pid) : 99); // new players get more time (server sets handsOf)
     const ms = rule.ms[kind];
     G.deadline = guided ? 0 : Date.now() + ms; // guided practice: no turn timer
     if (guided) { try { askView = { ...askView, hint: this.coachHint(seat, kind) }; } catch (e) { console.error('coach', e); } }
     return new Promise((resolve, reject) => {
       let done = false;
       const finish = val => { if (done) return; done = true; clearTimeout(timer); clearTimeout(slowT); this.pending = null; G.deadline = 0; if (!this.alive) reject(new Abort()); else resolve(val); };
-      const pl = this.players.get(this.seats[seat].pid);
-      const hands = this.handsOf ? this.handsOf(this.seats[seat].pid) : 99;
-      const slowT = kind === 'play' && hands >= 30 ? setTimeout(() => { if (!done) this.talkSlow(seat); }, ms * 0.6) : null; // never nag new players
+      const pl = this.players.get(this.seats[cs].pid);
+      const hands = this.handsOf ? this.handsOf(this.seats[cs].pid) : 99;
+      const slowT = kind === 'play' && hands >= 30 ? setTimeout(() => { if (!done) this.talkSlow(cs); }, ms * 0.6) : null; // never nag new players
       const timer = guided ? null : setTimeout(() => {
         finish(fallback());
-        if (pl && (pl.missed = (pl.missed || 0) + 1) >= rule.miss) this.setAway(this.seats[seat].pid, true, 'missed');
+        if (pl && (pl.missed = (pl.missed || 0) + 1) >= rule.miss) this.setAway(this.seats[cs].pid, true, 'missed');
       }, ms);
       this.pending = {
         seat, kind, askView,
@@ -540,7 +542,7 @@ class Table {
   act(pid, kind, value) {
     const p = this.players.get(pid);
     if (!p || p.seat == null) return 'You are not seated';
-    if (!this.pending || this.pending.seat !== p.seat || this.pending.kind !== kind) return 'Not your turn';
+    if (!this.pending || this.ctrl(this.pending.seat) !== p.seat || this.pending.kind !== kind) return 'Not your turn';
     this.touch();
     return this.pending.submit(value);
   }
@@ -584,6 +586,8 @@ class Table {
 
   // ---------- rules ----------
   need() { return Math.max(7, this.G.bid.value); }
+  // Khul: once the bid winner's partner has opened their cards, the bid winner plays them
+  ctrl(seat) { const G = this.G; return this.khul && G && G.dummy != null && G.bid && seat === G.dummy ? G.bid.seat : seat; }
   beats(c, b) { if (c.s === b.s) return c.r >= b.r; return c.s === this.G.trump; }
   currentWinner() { const G = this.G; let w = G.trick[0]; for (let i = 1; i < G.trick.length; i++) if (!isJ(G.trick[i].card) && this.beats(G.trick[i].card, w.card)) w = G.trick[i]; return w; }
   jokerCount() { return this.G.trick.filter(t => isJ(t.card)).length; }
@@ -1037,17 +1041,20 @@ class Table {
     await this.sleep(PACE.deal + (G.rigged ? k * 300 * SPEED : 0)); // first hand: the app deals your cards one by one
   }
   async biddingRound(r) {
-    const G = this.G, start = (G.dealer + 1) % G.n, before = G.bid ? G.bid.value : 0, maxV = r === 1 ? 7 : 13;
+    const G = this.G, start = (G.dealer + 1) % G.n, before = G.bid ? G.bid.value : 0, maxV = this.khul ? 13 : r === 1 ? 7 : 13;
+    const minV = this.khul ? 8 : 6; // Khul: bidding opens at 8
     const raised = new Set(), out = new Set(); // who bid in this round, and who then dropped out
     const watcher = G.rigged && r < 3 ? G.newbie : -1; // first coached hand: the new player watches rounds 1 and 2, then bids in round 3
     const turn = async seat => {
       if (seat === watcher) { G.hist.push({ r, seat, v: null, watch: true }); this.rec({ t: 'b', r, s: seat, v: null, w: 1 }); G.acts[seat] = 'Watch'; this.broadcast(); return seat; }
       G.main = `Waiting for {n${seat}} to bid`;
       const cur = G.bid ? G.bid.value : 5;
+      const forced = this.khul && !G.bid; // Khul: the first bidder can't pass
       // The current holder may raise their own bid too (for example to change trump)
-      const options = []; for (let v = Math.max(6, cur + 1); v <= maxV; v++) options.push(v);
-      const v = await this.ask(seat, 'bid', { kind: 'bid', round: r, options }, () => this.kakaBid(seat, r, options),
-        val => val === 0 || val === null || options.includes(val));
+      const options = []; for (let v = Math.max(minV, cur + 1); v <= maxV; v++) options.push(v);
+      const v = await this.ask(seat, 'bid', { kind: 'bid', round: r, options, ...(this.khul ? { khul: true, noPass: forced } : {}) },
+        () => (this.khul ? this.khulBotBid(seat, options, forced) : this.kakaBid(seat, r, options)),
+        val => options.includes(val) || (!forced && (val === 0 || val === null)));
       const val = v || null;
       G.hist.push({ r, seat, v: val }); this.rec({ t: 'b', r, s: seat, v: val });
       if (val) {
@@ -1079,8 +1086,8 @@ class Table {
     }
     G.active = -1;
     if (!G.bid) {
-      G.bid = { value: 6, seat: start }; G.acts[start] = 6; G.hist.push({ r, seat: start, v: 6, forced: true }); this.rec({ t: 'b', r, s: start, v: 6, f: 1 });
-      this.log(`All passed. {v${start}:are:is} forced to bid 6`); this.broadcast();
+      G.bid = { value: minV, seat: start }; G.acts[start] = minV; G.hist.push({ r, seat: start, v: minV, forced: true }); this.rec({ t: 'b', r, s: start, v: minV, f: 1 });
+      this.log(`All passed. {v${start}:are:is} forced to bid ${minV}`); this.broadcast();
       await this.sleep(PACE.bot);
     }
     return G.bid.value !== before;
@@ -1155,7 +1162,7 @@ class Table {
       G.trick = []; G.leadSuit = null; this.broadcast();
       await this.sleep(350 * SPEED);
       leader = res.lead;
-      if (G.tricksWon[bt] >= v || G.tricksWon[1 - bt] > 13 - v) break;
+      if (this.khul ? this.khulDone() : G.tricksWon[bt] >= v || G.tricksWon[1 - bt] > 13 - v) break;
     }
   }
   nextDealer() {
@@ -1166,8 +1173,11 @@ class Table {
   }
   async endHand() {
     const G = this.G, bt = G.bid.seat % 2, ot = 1 - bt, v = G.bid.value, tw = G.tricksWon, req = this.need();
-    let winner, pts, title, kind;
-    if (tw[bt] >= req) { winner = bt; if (tw[ot] === 0) { pts = 2 * v; kind = 'sweep'; title = `Clean sweep. {t${bt}} score double`; } else { pts = v; kind = 'made'; title = `{t${bt}} made the bid`; } }
+    let winner, pts, title, kind, all13 = false;
+    // Khul: a sweep or whitewash is locked when the result is decided; play then goes on, and all 13 tricks add +13 (bidding team) or +26 (other team)
+    if (this.khul && G.lock === 'sweep') { winner = bt; all13 = tw[bt] === 13; pts = 2 * v + (all13 ? 13 : 0); kind = 'sweep'; title = all13 ? `All 13 tricks! {t${bt}} score double + 13` : `Clean sweep. {t${bt}} score double`; }
+    else if (this.khul && G.lock === 'whitewash') { winner = ot; all13 = tw[ot] === 13; pts = 4 * v + (all13 ? 26 : 0); kind = 'whitewash'; title = all13 ? `All 13 tricks! {t${ot}} score 4× + 26` : `Whitewash. {t${ot}} score 4×`; }
+    else if (tw[bt] >= req) { winner = bt; if (tw[ot] === 0) { pts = 2 * v; kind = 'sweep'; title = `Clean sweep. {t${bt}} score double`; } else { pts = v; kind = 'made'; title = `{t${bt}} made the bid`; } }
     else { winner = ot; if (tw[bt] === 0) { pts = 4 * v; kind = 'whitewash'; title = `Whitewash. {t${ot}} score 4×`; } else { pts = 2 * v; kind = 'broken'; title = `Bid broken. {t${ot}} score double`; } }
     G.score += winner === 0 ? pts : -pts; G.won[winner] += pts;
     // Game ends at a 52 point lead, or when the hand limit is reached and one team is ahead (level score: play a decider hand)
@@ -1175,11 +1185,11 @@ class Table {
     const over = Math.abs(G.score) >= TARGET || (limitHit && G.score !== 0);
     if (!over) this.nextDealer();
     G.phase = 'done'; G.main = title;
-    G.result = { title, winner, pts, kind, contract: `${v} ${SYM[G.trump]}`, bidSeat: G.bid.seat, tricks: tw.slice(), next: over ? null : G.dealer, over,
+    G.result = { title, winner, pts, kind, all13, contract: `${v} ${SYM[G.trump]}`, bidSeat: G.bid.seat, tricks: tw.slice(), next: over ? null : G.dealer, over,
       byLimit: over && Math.abs(G.score) < TARGET, deciderNext: !over && limitHit, endsAt: over ? 0 : Date.now() + HAND_END_MS, handNo: G.handNo };
     if (over) G.over = { winner: G.score > 0 ? 0 : 1 };
     if (G.rec) {
-      G.rec.res = { title, winner, pts, kind, v, trump: G.trump, bidSeat: G.bid.seat, tricks: tw.slice(), score: G.score, over };
+      G.rec.res = { title, winner, pts, kind, all13, v, trump: G.trump, bidSeat: G.bid.seat, tricks: tw.slice(), score: G.score, over };
       G.result.replay = this.onReplay ? this.onReplay(G.rec) : null;
       if (G.result.replay) (this.replays = this.replays || []).push({ h: G.handNo, id: G.result.replay, kind, contract: G.result.contract, bidder: this.seats[G.bid.seat].name, winner });
     }
@@ -1212,21 +1222,59 @@ class Table {
     if (pid !== this.hostId || this.phase !== 'over' || this.running) return 'Only the host can restart';
     this.coachGames = (this.coachGames || 0) + 1; this.newGame(); return null;
   }
+  // ---------- Khul (Rahim Yar Khan variant; testers' beta, Dec 2026) ----------
+  // All 13 cards first, one bidding round that opens at 8 (the first bidder can't pass), trump,
+  // then the bid winner's partner lays their cards open and the bid winner plays them.
+  async khulDealBid() {
+    const G = this.G;
+    G.round = 1; G.phase = 'deal'; G.main = 'Dealing 13 cards each';
+    await this.deal(13);
+    G.phase = 'bid'; G.acts = {};
+    await this.biddingRound(1);
+    await this.callTrump();
+    G.roundTrump[1] = { s: G.trump, seat: G.bid.seat, v: G.bid.value };
+    G.dummy = (G.bid.seat + 2) % G.n;
+    this.rec({ t: 'o', s: G.dummy });
+    this.log(`{v${G.dummy}:open:opens} the cards. {v${G.bid.seat}:play:plays} them`);
+    G.main = `{n${G.dummy}} opens the cards`;
+    this.broadcast(); this.fx('open', { seat: G.dummy, sub: `{v${G.bid.seat}:play:plays} them` });
+    await this.sleep(PACE.trump);
+  }
+  // Bots: opener bids 8; others raise by one while their cards (plus a little for seeing the partner's hand) are worth more
+  khulBotBid(seat, options, forced) {
+    const G = this.G, p = G.players[seat], h = p.hand.length, per = 13 / G.n;
+    if (forced) return options[0];
+    if (G.bid && G.bid.seat % 2 === seat % 2) return null; // never over my partner
+    const share = Math.max(...SUITS.map(s => power(p.hand, s))) / G.avg[h];
+    const jk = p.hand.filter(isJ).length;
+    const est = per * share + per * 0.95 + 0.4 + jk * (0.3 + 0.5 * Math.max(0, Math.min(1, share - 1))) + (Math.random() - 0.5) * 0.4;
+    const cur = G.bid ? G.bid.value : 7;
+    return Math.floor(est) > cur && options.includes(cur + 1) ? cur + 1 : null;
+  }
+  // Khul: is the hand over? After a sweep or whitewash is sure, play goes on while one team can still take all 13 tricks
+  khulDone() {
+    const G = this.G, bt = G.bid.seat % 2, ot = 1 - bt, v = this.need(), tw = G.tricksWon;
+    if (tw[bt] >= v) { if (G.lock == null) G.lock = tw[ot] === 0 ? 'sweep' : 'made'; return G.lock !== 'sweep' || tw[ot] > 0; }
+    if (tw[ot] > 13 - v) { if (G.lock == null) G.lock = tw[bt] === 0 ? 'whitewash' : 'broken'; return G.lock !== 'whitewash' || tw[bt] > 0; }
+    return false;
+  }
   async playHand() {
     const G = this.G;
     Object.assign(G, {
       voids: Array.from({ length: G.n }, () => new Set()), returnTo: Array(G.n).fill(null), hist: [], roundTrump: {}, supportSeat: -1, played: [],
       bid: null, trump: null, acts: {}, trick: [], leadSuit: null, tricksWon: [0, 0], round: 0, phase: 'deal', active: -1, log: [], result: null,
+      dummy: null, lock: null, // Khul: open hand seat, and the locked sweep / whitewash
     });
     G.players.forEach(p => { p.hand = []; p.tricks = 0; });
     G.deck = shuffle(buildDeck(G.n, G.joker));
     G.rigged = false; G.newbie = -1;
-    G.rec = { v: 1, at: Date.now(), n: G.n, joker: G.joker, handNo: G.handNo, limit: this.limit, dealer: G.dealer, score: G.score,
+    G.rec = { v: 1, at: Date.now(), n: G.n, joker: G.joker, khul: this.khul || undefined, handNo: G.handNo, limit: this.limit, dealer: G.dealer, score: G.score,
       seats: this.seats.map(st => ({ name: st.name, bot: !!st.bot, av: !st.bot && st.pid && this.avOf ? this.avOf(st.pid) : st.bot ? this.botAv(st.name) : null })), ev: [] };
     if (this.guidedOn() && G.handNo === 1 && !this.coachGames) this.rigDeck(); // winning first hand, first game only
     this.log(`{v${G.dealer}:deal:deals}`);
     const plan = [5, 4, 4];
-    for (let r = 1; r <= 3; r++) {
+    if (this.khul) await this.khulDealBid();
+    else for (let r = 1; r <= 3; r++) {
       G.round = r; G.phase = 'deal'; G.main = `Round ${r}: dealing ${plan[r - 1]} cards each`;
       await this.deal(plan[r - 1]);
       G.phase = 'bid'; G.acts = {};

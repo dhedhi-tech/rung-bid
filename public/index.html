@@ -220,6 +220,15 @@ button:focus-visible{outline:2px solid var(--team-a);outline-offset:2px}
 .hand .card.in{animation:dealIn .38s cubic-bezier(.2,.8,.3,1) both}
 @keyframes dealIn{from{opacity:0;transform:translateY(-40px) rotate(-6deg)}to{opacity:1;transform:none}}
 .hand .card.shake{animation:shake .3s}
+/* Khul (testers' beta): the partner's open cards */
+.open-hand{position:absolute;z-index:6;background:rgba(251,247,239,.94);color:#1d1d1d;border-radius:8px;padding:4px 7px 5px;font-size:12.5px;line-height:1.35;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap;font-weight:600}
+.open-hand .oh-head{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:#7a6a4a;font-weight:700}
+.open-hand .oh-s{display:inline-block;width:14px;font-weight:700}
+.open-hand .red{color:#c8312b}
+.open-hand .dim{opacity:.35}
+.open-tag{position:absolute;left:50%;top:2px;transform:translateX(-50%);z-index:60;background:rgba(0,0,0,.6);color:#fbf7ef;font-size:12px;font-weight:700;padding:3px 10px;border-radius:12px;white-space:nowrap}
+.open-tag.pick{background:var(--team-a);color:#1d1d1d}
+.beta-tag{font-size:10px;background:var(--team-a);color:#1d1d1d;border-radius:6px;padding:0 5px;margin-left:4px;font-weight:700}
 @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 
 /* Action panel */
@@ -714,6 +723,7 @@ body.asking-leave #coach,body.asking-leave #coachArrow,body.asking-leave #coachD
     <div class="tscore" id="tscore" hidden></div>
     <div id="trick"></div>
     <div id="seats"></div>
+    <div class="open-hand" id="openHand" hidden></div>
     <button class="tbl-invite" id="tblInvite" hidden>➕ Invite</button>
     <button class="tut-switch" id="coachBtn" hidden aria-label="Tutorial on or off">🎓 Tutorial <span class="sw"><i></i></span><b class="st">OFF</b></button>
     <div class="announce" id="announce" hidden></div>

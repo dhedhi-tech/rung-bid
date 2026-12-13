@@ -232,13 +232,15 @@ const firstBest = new Map();
 const firstSecs = new Map();
 const firstPlay = t => { const F = t.first; return Math.round((firstSecs.get(F.pid) || 0) + (F.t0 ? (Date.now() - F.t0) / 1000 : 0)); };
 const firstBank = t => { const F = t.first; if (F.t0) { firstSecs.set(F.pid, firstPlay(t)); F.t0 = null; } return firstSecs.get(F.pid) || 0; };
-const tName = t => `${t.n}p ${t.joker ? 'Joker' : 'Classic'}`;
+const tName = t => `${t.n}p ${t.joker ? 'Joker' : 'Classic'}${t.khul ? ' Khul' : ''}`;
 function firstStep(pid, rank, hands, patch) {
   const b = firstBest.get(pid) || { rank: 0, hands: 0 };
   if (rank < b.rank || (rank === b.rank && hands <= b.hands && rank >= 4)) { S.firstGame(pid, { left_early: false, ...(patch.play_secs != null ? { play_secs: patch.play_secs } : {}) }); return; }
   firstBest.set(pid, { rank, hands });
   S.firstGame(pid, { ...patch, left_early: false, left_how: null });
 }
+// Closed testers = Google accounts made before Play production (Nov 14 2026): Kaka, bot table talk, Khul beta
+const isTester = p => { const a = pidAuth.get(p); return !!(a && A.isTester(a.profile)); };
 function wireProgress(t) {
   t.isBeginner = isBeginner;
   t.handsOf = handsOf; // turn timer and away rule ease off as hands go up (game.js turnRule)
@@ -248,7 +250,7 @@ function wireProgress(t) {
   t.avOf = p => { const pr = profOf(p); return pr ? A.avOf(pr) : null; };
   t.idOf = p => { const a = pidAuth.get(p); return a ? a.profile.id : null; };
   // Closed testers (Nov 30 2026, manager: Kaka only sits with them for now) = Google accounts made before Play production (Nov 14 2026)
-  t.isTester = p => { const a = pidAuth.get(p); return !!(a && a.profile.created_at && a.profile.created_at < '2026-11-14'); };
+  t.isTester = isTester;
   t.onReplay = rec => { // hand replay (replays.js) + the game's entry in each player's "My last games"
     if (!realGame()) return null;
     const id = RP.save(rec, t.code), r = rec.res;
@@ -331,7 +333,9 @@ io.on('connection', socket => {
     if (tables.size > 500) return reply(cb, 'Server is busy. Try again in a minute.');
     const code = newCode();
     const guided = !!(opts && opts.guided);
-    const t = new Table(code, { n, joker: !!(opts && opts.joker) && (skillOf(pid) >= 2 || (skillOf(pid) >= 1 && !(opts && opts.pub))), hostId: pid, limit: opts && Number(opts.limit), pub: !!(opts && opts.pub) && !guided, swap: !!(opts && opts.swap) && !guided, region: opts && ['pk', 'in', 'bd'].includes(opts.region) ? opts.region : 'pk' }, io);
+    // Khul (testers' beta, Dec 2026): only closed testers can make a Khul table; 4 players, link-only (anyone with the link can join)
+    const khul = !!(opts && opts.khul) && !guided && n === 4 && isTester(pid);
+    const t = new Table(code, { n, khul, joker: !!(opts && opts.joker) && (skillOf(pid) >= 2 || (skillOf(pid) >= 1 && !(opts && opts.pub))), hostId: pid, limit: opts && Number(opts.limit), pub: !!(opts && opts.pub) && !guided && !khul, swap: !!(opts && opts.swap) && !guided, region: opts && ['pk', 'in', 'bd'].includes(opts.region) ? opts.region : 'pk' }, io);
     t.guided = guided;
     t.beginnerTable = isBeginner(pid); // made by a beginner: only these show in a beginner's Open tables list
     // A new player's very first game: record how far they get (admin "First games")

@@ -27,7 +27,7 @@
     if (!d || !d.ev) { $('stMain').textContent = ''; announce('Replay', '✕', 'Not found', 'Replays are kept for 7 days', '', 600000); return; }
     R = d; ME = meQ != null && meQ !== '' && +meQ >= 0 && +meQ < R.n ? +meQ : -1;
     build(); go(0, false);
-    announce('Hand replay', '▶', `Hand ${R.handNo}`, `${R.n} players${R.joker ? ' · Joker mode' : ''} · tap ▶ to play`, '', 600000);
+    announce('Hand replay', '▶', `Hand ${R.handNo}`, `${R.n} players${R.joker ? ' · Joker mode' : ''}${R.khul ? ' · Khul' : ''} · tap ▶ to play`, '', 600000);
   }).catch(() => announce('Replay', '✕', 'Could not load', 'Check your internet and try again', '', 600000));
 
   /* ---------- the hand, move by move ---------- */
@@ -53,7 +53,7 @@
   function build() {
     const n = R.n;
     const G = { round: 0, gphase: 'deal', active: -1, bid: null, trump: null, leadSuit: null, acts: {}, hist: [], roundTrump: {},
-      trick: [], hands: Array.from({ length: n }, () => []), tricks: Array(n).fill(0), tricksWon: [0, 0], score: R.score || 0, trickNo: 0, result: null };
+      trick: [], hands: Array.from({ length: n }, () => []), tricks: Array(n).fill(0), tricksWon: [0, 0], score: R.score || 0, trickNo: 0, result: null, dummy: null };
     frames = [];
     const snap = (ms, fx = [], extra = {}) => frames.push({ G: JSON.parse(JSON.stringify(G)), ms, fx, ...extra });
     snap(400); // empty table before the deal
@@ -70,9 +70,10 @@
         if (e.w) { G.hist.push({ r: e.r, seat: e.s, v: null, watch: true }); G.acts[e.s] = 'Watch'; snap(300); continue; }
         if (e.f) { G.bid = { value: 6, seat: e.s }; G.acts[e.s] = 6; G.hist.push({ r: e.r, seat: e.s, v: 6, forced: true }); snap(900, [{ type: 'bid', seat: e.s, v: 6 }]); continue; }
         G.active = e.s;
-        const cur = G.bid ? G.bid.value : 5, maxV = e.r === 1 ? 7 : 13, options = [];
-        for (let v = Math.max(6, cur + 1); v <= maxV; v++) options.push(v);
-        snap(e.s === ME ? 1500 : 750, [], e.s === ME ? { ask: { kind: 'bid', round: e.r, options }, pick: { sel: `[data-v="${e.v || 0}"]` } } : {});
+        const cur = G.bid ? G.bid.value : 5, maxV = R.khul || e.r !== 1 ? 13 : 7, options = [];
+        for (let v = Math.max(R.khul ? 8 : 6, cur + 1); v <= maxV; v++) options.push(v);
+        const kh = R.khul ? { khul: true, noPass: !G.bid } : {}; // Khul: opens at 8, the first bidder can't pass
+        snap(e.s === ME ? 1500 : 750, [], e.s === ME ? { ask: { kind: 'bid', round: e.r, options, ...kh }, pick: { sel: `[data-v="${e.v || 0}"]` } } : {});
         G.hist.push({ r: e.r, seat: e.s, v: e.v || null });
         if (e.v) { G.bid = { value: e.v, seat: e.s }; G.acts[e.s] = e.v; } else G.acts[e.s] = 'Pass';
         G.active = -1;
@@ -86,11 +87,16 @@
         G.trump = e.x; G.active = -1; G.roundTrump[r] = { s: e.x, seat: e.s, v: G.bid ? G.bid.value : 6 };
         const sub = e.k === 'call' ? `Called by {n${e.s}}` : e.k === 'change' ? `Changed by {n${e.s}}` : e.k === 'keep' ? `Kept by {n${e.s}}` : 'No raise. Trump stays';
         snap(2000, [{ type: 'trump', s: e.x, sub, seat: e.s }]);
+      } else if (e.t === 'o') { // Khul: the bid winner's partner opens their cards
+        G.dummy = e.s;
+        snap(2000, [{ type: 'open', seat: e.s, sub: G.bid ? `{v${G.bid.seat}:play:plays} them` : '' }]);
       } else if (e.t === 'p') {
         if (G.gphase !== 'play') { G.gphase = 'play'; G.acts = {}; G.active = -1; snap(500); }
         const hand = G.hands[e.s], card = hand.find(c => c.id === e.c); if (!card) continue;
         G.active = e.s;
-        snap(e.s === ME ? 1100 : 550, [], e.s === ME ? { ask: { kind: 'play', legal: legal(hand, G.leadSuit).map(c => c.id) }, sel: card.id } : {});
+        // My move: my own card, or (Khul) the open hand I play as bid winner
+        const open = G.dummy != null && e.s === G.dummy && G.bid && G.bid.seat === ME, mine = open || (e.s === ME && G.dummy !== ME);
+        snap(mine ? 1100 : 550, [], mine ? { ask: { kind: 'play', legal: legal(hand, G.leadSuit).map(c => c.id), ...(open ? { open: true } : {}) }, sel: card.id } : {});
         hand.splice(hand.indexOf(card), 1);
         if (!G.trick.length) G.leadSuit = card.s;
         G.trick.push({ seat: e.s, card }); G.active = -1;
@@ -125,7 +131,7 @@
     const seat = i => { const s = (i + b) % n, st = R.seats[s], hide = !names && !st.bot && s !== me;
       return { name: hide ? 'Player ' + (s + 1) : st.name, bot: st.bot, human: !st.bot, mid: null, connected: true, host: false, real: s, voice: null, lvl: null, av: hide ? null : st.av }; };
     const v = {
-      code: 'REPLAY', n, joker: !!R.joker, guided: false, coachable: false, limit: R.limit || 0, phase: 'game', me: me < 0 ? null : 0, spectator: me < 0,
+      code: 'REPLAY', n, joker: !!R.joker, khul: !!R.khul, guided: false, coachable: false, limit: R.limit || 0, phase: 'game', me: me < 0 ? null : 0, spectator: me < 0,
       isHost: false, seats: Array.from({ length: n }, (_, i) => seat(i)), lobbyNames: [], paused: false, away: null, lockTeam: null, waiting: [], myWait: 0, swap: false, dup: null,
       handNo: R.handNo, decider: !!(R.limit && R.handNo > R.limit), dealer: rot(R.dealer), score: G.score * flip(), won: [0, 0],
       round: G.round, gphase: G.gphase, active: rot(G.active), watchBid: false,
@@ -138,6 +144,7 @@
       counts: Array.from({ length: n }, (_, i) => G.hands[(i + b) % n].length),
       tricks: Array.from({ length: n }, (_, i) => G.tricks[(i + b) % n]),
       hand: me >= 0 ? G.hands[me] : [], main: '', log: [], deadline: 0, over: null,
+      open: G.dummy != null ? { seat: rot(G.dummy), hand: G.hands[G.dummy] } : null,
     };
     if (f.ask) v.ask = f.ask;
     return v;

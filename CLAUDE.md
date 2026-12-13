@@ -39,6 +39,13 @@ Live on Render (auto-deploys every push to `main`), accounts in Supabase, code o
 - Dealer rule: if the last bidder was on the losing team they deal; if on the winning team they bid first.
 - Joker mode: 1 joker per deck (4p and 8p drop the 2♣ per deck; 6p drops one 5 of each suit). Only playable when void, never led. One joker flips the trick to the other team; the joker player gets the trick credit and leads next. Two jokers cancel: the highest card takes the trick, the second joker player leads next. Stuck holding only jokers on lead: the other team gets 1 trick per joker.
 
+## Khul mode (testers' beta, Dec 13 2026)
+- Rahim Yar Khan variant suggested by new player Abdul Rahman; rules agreed with the manager (spec doc "Khul mode — rules spec (draft)").
+- Only closed testers can create it (create sheet "Khul beta" On/Off, `PROFILE.tester` = `A.isTester`, server checks `isTester(pid)` too). 4 players only, link-only (never public), no tutorial/coach/hints. Anyone with the link can join.
+- Rules (game.js `khul*`): all 13 cards dealt at once, one bidding round 8-13; the first bidder after the dealer can't pass (ask `noPass`). Bid winner calls trump, then the partner's hand opens (`G.dummy`, view `open`, rec event `o`) and the bid winner plays it (`ctrl(seat)`: ask/act/timer/away go to the bid winner; client `ask.open` shows the partner's cards in the bottom strip, "Your pick" bubble, open box by the seat).
+- Scoring as normal + all-13 bonus: a sweep/whitewash is locked when the result is decided (`G.lock`, `khulDone`), play goes on while all 13 is possible; bidding team all 13 = 2x bid + 13, other team all 13 = 4x bid + 26 (`all13` in the result). Bots: `khulBotBid` (opener bids 8, others +1 when their cards are worth more), they play the open hand with the normal bot logic.
+- Sim: 150 bot games 4p classic and Joker, no errors, scoring checked; bid made ~46% (forced 8 opener).
+
 ## Bots
 - Bidding: hand power vs calibrated average; careful when opponents hold the bid with a trump they have shown (pass and defend if strong in that suit; extra strength needed over 8+). Ansa is happy with the current bidding; an alternative "less shy" version was tested and declined.
 - Play: partner win and return, void tracking, `isBoss` (no unseen card can beat it), go for the trick once the partner has played.

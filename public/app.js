@@ -26,7 +26,7 @@ let myName = store.get('rb-name') || '';
 let tableCode = (new URLSearchParams(location.search).get('t') || '').toUpperCase() || null;
 // Hand replay (Nov 29 2026): /?rp=<id>&me=<seat> plays a saved hand on this same game screen (replay-play.js), no server game
 const RP_ID = (new URLSearchParams(location.search).get('rp') || '').replace(/[^\w-]/g, '').slice(0, 30) || null;
-let homeN = 4, homeJ = false, homeL = 6, homePub = true, homeCoach = true, homeSwap = false; // Quick (6 hands) by default (manager, Dec 10 2026)
+let homeN = 4, homeJ = false, homeL = 6, homePub = true, homeCoach = true, homeSwap = false, homeK = false; // homeK: Khul (testers' beta) // Quick (6 hands) by default (manager, Dec 10 2026)
 const limitName = l => (l === 6 ? 'Quick · 6 hands' : l === 10 ? 'Normal · 10 hands' : 'Full · no hand limit');
 
 /* ---------- sound ---------- */
@@ -108,6 +108,7 @@ let modalKind = null, leaveArmed = false, shownHand = null, shownHost = null;
 
 const me0 = () => S && !S.spectator;
 const nm = s => (s === 0 && me0() ? 'You' : (S.seats[s] ? S.seats[s].name : '?'));
+const modeName = () => `${S.joker ? 'Joker' : 'Classic'}${S.khul ? ' · Khul' : ''}`;
 const tcls = s => (s % 2 === 0 ? 'ta' : 'tb');
 const teamName = t => (S && S.spectator ? (t === 0 ? 'Orange team' : 'Blue team') : (t === 0 ? 'Your team' : 'Opponents'));
 const teamTag = s => (S.spectator ? (s % 2 === 0 ? 'Orange' : 'Blue') : s === 0 ? 'Your team' : s % 2 === 0 ? 'Partner' : 'Opponent');
@@ -196,13 +197,13 @@ function renderHeader() {
   }
   const c = $('contract');
   if (S.phase === 'lobby') c.innerHTML = `<div class="c1">Table ${esc(S.code)}</div><div class="c2">Waiting to start</div>`;
-  else if (!S.bid) c.innerHTML = `<div class="c1">${S.gphase === 'bid' ? 'Bidding' : 'Dealing'}</div><div class="c2">Round ${S.round || 1} of 3</div>`;
+  else if (!S.bid) c.innerHTML = `<div class="c1">${S.gphase === 'bid' ? 'Bidding' : 'Dealing'}</div><div class="c2">${S.khul ? 'Khul · opens at 8' : `Round ${S.round || 1} of 3`}</div>`;
   else {
     const bt = S.bid.seat % 2;
     const ts = S.trump ? `<span class="tpill ${RED(S.trump) ? 'red' : ''}"><span class="tsuit">${SYM[S.trump]}</span>${SNAME[S.trump]}</span>` : '';
     const line2 = S.gphase === 'play' || S.gphase === 'done'
       ? `${teamName(bt)} need ${need()}${S.bid.value === 6 ? ' (bid 6)' : ''}`
-      : `Round ${S.round} of 3 · ${pnShort(S.bid.seat)}`;
+      : S.khul ? `Khul · ${pnShort(S.bid.seat)}` : `Round ${S.round} of 3 · ${pnShort(S.bid.seat)}`;
     c.innerHTML = `<div class="c1">Bid ${S.bid.value} ${ts}</div><div class="c2">${line2}</div>`;
   }
   const wm = $('watermark'); wm.textContent = S.trump ? SYM[S.trump] : ''; wm.className = 'watermark' + (S.trump && RED(S.trump) ? ' red' : '');
@@ -224,6 +225,8 @@ function renderSeats() {
       + (p.lvl ? `<span class="lvl-badge" title="Level ${p.lvl}">${p.lvl}</span>` : '')
       + (p.voice ? `<span class="vmic" title="${p.voice.muted ? 'Mic off' : 'In voice chat'}">${p.voice.muted ? '🔇' : '🎙'}</span>` : '');
     const active = S.active === i && S.phase === 'game';
+    const myPick = active && i !== 0 && S.ask && S.ask.open; // Khul: my turn to play the partner's open cards
+    const theirPick = active && i === 0 && me0() && S.open && S.open.seat === 0 && S.bid; // Khul: my cards are open, the bid winner plays them
     // Watching: a Sit button right under each bot seat (manager, Nov 21 2026; was a list of names at the bottom)
     const sit = !me0() && p.bot && !p.keep && !S.dup && (S.phase === 'game' || S.phase === 'over') && (S.lockTeam == null || p.real % 2 === S.lockTeam) ? `<button class="sit-btn" data-take="${p.real}">Sit</button>` : '';
     const tmr = active && deadlineAt ? `<span class="tmr" data-tmr><i></i></span>` : '';
@@ -242,7 +245,7 @@ function renderSeats() {
       const dealer = S.phase !== 'lobby' && i === S.dealer ? `<span class="cb dealer">D</span>` : '';
       const who = p.bot ? `<span class="cb who" title="Bot">🤖</span>` : !p.connected ? `<span class="cb who away" title="Away">💤</span>` : '';
       const face = p.av ? avatarHTML({ name: p.name, av: p.av }, 'c-av', t) : `<span class="avatar c-av">${esc((i === 0 && me0() ? 'You' : p.name)[0].toUpperCase())}</span>`;
-      html += `<div class="seat compact ${t} ${active ? 'active' : ''} ${bidding ? 'bidding' : ''} ${spot ? 'spot' : ''} ${talking ? 'speaking' : ''} ${!p.bot && !p.connected ? 'offline' : ''}" data-seat="${i}" data-real="${p.real}" style="left:${pos.x}%;top:${pos.y}%">${spot ? '<span class="spot-light"></span>' : ''}<span class="c-face">${face}${badge}${dealer}${won}${who}</span><span class="c-name">${esc(i === 0 && me0() ? 'You' : p.name)}</span>${sit}${tmr}${active ? `<span class="turn-bub ${i === 0 && me0() ? 'mine' : ''}">${i === 0 && me0() ? 'Your turn' : bidding ? 'Bidding…' : 'Playing…'}</span>` : ''}</div>`;
+      html += `<div class="seat compact ${t} ${active ? 'active' : ''} ${bidding ? 'bidding' : ''} ${spot ? 'spot' : ''} ${talking ? 'speaking' : ''} ${!p.bot && !p.connected ? 'offline' : ''}" data-seat="${i}" data-real="${p.real}" style="left:${pos.x}%;top:${pos.y}%">${spot ? '<span class="spot-light"></span>' : ''}<span class="c-face">${face}${badge}${dealer}${won}${who}</span><span class="c-name">${esc(i === 0 && me0() ? 'You' : p.name)}</span>${sit}${tmr}${active ? `<span class="turn-bub ${((i === 0 && me0()) || myPick) && !theirPick ? 'mine' : ''}">${theirPick ? `${esc(nm(S.bid.seat))} picks` : i === 0 && me0() ? 'Your turn' : myPick ? 'Your pick' : bidding ? 'Bidding…' : 'Playing…'}</span>` : ''}</div>`;
       continue;
     }
     html += `<div class="seat ${t} ${active ? 'active' : ''} ${bidding ? 'bidding' : ''} ${spot ? 'spot' : ''} ${talking ? 'speaking' : ''} ${!p.bot && !p.connected ? 'offline' : ''}" data-seat="${i}" data-real="${p.real}" style="left:${pos.x}%;top:${pos.y}%;transform-origin:${pos.x < 30 ? 'left' : pos.x > 70 ? 'right' : 'center'} ${pos.y < 30 ? 'top' : pos.y > 70 ? 'bottom' : 'center'}">${spot ? '<span class="spot-light"></span>' : ''}<div class="s-name">${pic}${esc(i === 0 && me0() ? 'You' : p.name)}${tag}${backs ? ' ' : ''}${backs}</div><span class="s-role">${teamTag(i)}</span><div class="s-row">${chips}</div>${sit}${tmr}</div>`;
@@ -264,7 +267,7 @@ function renderHand() {
     return;
   }
   el.style.height = '';
-  const hand = sortHand(S.hand || []), cw = sizeCards();
+  const hand = sortHand(myCards()), cw = sizeCards();
   const W = el.clientWidth, k = hand.length;
   // Fan: cards tilt out from the middle and the outer ones sit a little lower, like cards held in a hand
   const mid = (k - 1) / 2, tilt = k > 1 ? Math.min(3, 26 / (k - 1)) : 0, drop = Math.min(12, cw * 0.2);
@@ -278,8 +281,34 @@ function renderHand() {
     const isNew = newIds && newIds.has(c.id);
     const cls = [legal && legal.has(c.id) ? 'legal' : '', selected === c.id ? 'sel' : '', isNew ? 'in' : ''].join(' ');
     return cardHTML(c, cls).replace('class="card', 'style="' + fan(i) + 'left:' + (start + i * step) + 'px;animation-delay:' + (isNew ? (slowDeal() ? newIds.get(c.id) * 300 : i * 25) : 0) + 'ms;z-index:' + i + '" class="card');
-  }).join('');
+  }).join('') + openTag();
   newIds = null;
+}
+// Khul: a line over the bottom cards when they are the partner's open cards, or when my own cards are open
+function openTag() {
+  if (!S.open) return '';
+  if (S.ask && S.ask.open) return `<div class="open-tag pick">${esc(nm(S.open.seat))}'s cards · your pick</div>`;
+  if (S.open.seat === 0 && me0()) return `<div class="open-tag">Your cards are open · ${esc(nm(S.bid.seat))} plays them</div>`;
+  return '';
+}
+// Khul: the open hand next to its seat, by suit (A K 9 …), for everyone to see
+function renderOpen() {
+  const el = $('openHand'); if (!el) return;
+  const o = S.open;
+  if (!o || (o.seat === 0 && me0()) || !o.hand.length || S.phase !== 'game') { el.hidden = true; return; }
+  const hand = sortHand(o.hand), rows = [];
+  for (const c of hand) { const k = isJ(c) ? 'J' : c.s; let r = rows.find(x => x.k === k); if (!r) rows.push(r = { k, cards: [] }); r.cards.push(c); }
+  const legal = S.ask && S.ask.open ? new Set(S.ask.legal) : null;
+  el.innerHTML = `<div class="oh-head">Open</div>` + rows.map(r => r.k === 'J' ? `<div class="oh-row">${r.cards.map(() => '🃏').join(' ')}</div>`
+    : `<div class="oh-row"><b class="oh-s ${RED(r.k) ? 'red' : ''}">${SYM[r.k]}</b>${r.cards.map(c => `<span class="${legal && !legal.has(c.id) ? 'dim' : ''}">${RL(c.r)}</span>`).join(' ')}</div>`).join('');
+  el.hidden = false;
+  // Place it beside the seat: right of a top seat, under a side seat; kept inside the table
+  const T = $('table'), tw = T.clientWidth, th = T.clientHeight, p = seatPos(o.seat), cx = p.x / 100 * tw, cy = p.y / 100 * th;
+  const bw = el.offsetWidth, bh = el.offsetHeight;
+  let x, y;
+  if (p.y < 30) { x = cx + 30; y = cy - bh / 2 + 6; } else { x = cx - bw / 2; y = cy + 34; }
+  x = Math.max(4, Math.min(tw - bw - 4, x)); y = Math.max(4, Math.min(th - bh - 4, y));
+  el.style.left = x + 'px'; el.style.top = y + 'px';
 }
 let prevTW = null;
 function renderTricks() {
@@ -366,16 +395,18 @@ function renderAsk() {
   if (!a || a.kind === 'play') { hidePanel(); return; }
   const timer = `<div class="ptimer" data-tmr><i></i></div>`;
   if (a.kind === 'bid') {
-    let html = timer + `<div class="panel-sub">${S.bid ? `Highest: <b>${S.bid.value}</b> by ${pn(S.bid.seat)}${S.trump ? ` · trump so far <b>${SNAME[S.trump]}</b>` : ''}` : 'No bids yet. Minimum is 6.'}${a.round === 1 ? ' Round 1 max is 7.' : ''}</div>` + bidHistoryHTML();
+    const sub = a.khul ? (a.noPass ? 'You open the bidding. Khul starts at 8, no pass.' : `Highest: <b>${S.bid.value}</b> by ${pn(S.bid.seat)}. Bid higher or pass.`)
+      : `${S.bid ? `Highest: <b>${S.bid.value}</b> by ${pn(S.bid.seat)}${S.trump ? ` · trump so far <b>${SNAME[S.trump]}</b>` : ''}` : 'No bids yet. Minimum is 6.'}${a.round === 1 ? ' Round 1 max is 7.' : ''}`;
+    let html = timer + `<div class="panel-sub">${sub}</div>` + (a.khul ? '' : bidHistoryHTML());
     if (a.options.length) html += '<div class="bid-grid">' + a.options.map(v => `<button class="chip-btn" data-v="${v}">${v}</button>`).join('') + '</div>';
-    html += `<button class="pass-btn" data-v="0">Pass</button>`;
-    showPanel(`Round ${a.round} · Your bid`, html, e => {
+    if (!a.noPass) html += `<button class="pass-btn" data-v="0">Pass</button>`;
+    showPanel(a.khul ? 'Khul · Your bid' : `Round ${a.round} · Your bid`, html, e => {
       const b = e.target.closest('button[data-v]'); if (!b) return;
       hidePanel(); send('act', { kind: 'bid', value: +b.dataset.v || null });
     });
   } else if (a.kind === 'trump') {
     const cnt = {}; SUITS.forEach(s => cnt[s] = (S.hand || []).filter(c => c.s === s).length);
-    const html = timer + `<div class="panel-sub">${a.current ? `Trump is ${SYM[a.current]} ${SNAME[a.current]}. Keep it or change it.` : 'Pick the trump suit.'}</div><div class="suit-grid">` +
+    const html = timer + `<div class="panel-sub">${a.current ? `Trump is ${SYM[a.current]} ${SNAME[a.current]}. Keep it or change it.` : S.khul ? 'Pick the trump suit. Then your partner opens their cards for you.' : 'Pick the trump suit.'}</div><div class="suit-grid">` +
       SUITS.map(s => `<button class="suit-btn ${RED(s) ? 'red' : ''} ${a.current === s ? 'current' : ''}" data-s="${s}"><span class="big">${SYM[s]}</span><span>${SNAME[s]}</span><span class="cnt">${cnt[s]} in hand</span></button>`).join('') + '</div>';
     showPanel(`You hold the bid at ${a.bid}`, html, e => {
       const b = e.target.closest('button[data-s]'); if (!b) return;
@@ -386,11 +417,13 @@ function renderAsk() {
 }
 function myTurnText() {
   const a = S.ask; if (!a || a.kind !== 'play') return null;
-  const hand = S.hand || [], tip = coarse ? ' Tap a card twice to play.' : '';
-  if (!S.leadSuit) return (hand.some(isJ) ? 'Your lead. Any card except the joker.' : 'Your lead. Play any card.') + tip;
-  if (hand.some(c => c.s === S.leadSuit)) return `Your turn. Follow ${SYM[S.leadSuit]}.` + tip;
-  return `Your turn. No ${SYM[S.leadSuit]}, play any card.` + tip;
+  const hand = myCards(), tip = coarse ? ' Tap a card twice to play.' : '', who = a.open ? 'Partner\'s' : 'Your';
+  if (!S.leadSuit) return (hand.some(isJ) ? `${who} lead. Any card except the joker.` : `${who} lead. Play any card.`) + tip;
+  if (hand.some(c => c.s === S.leadSuit)) return `${who} turn. Follow ${SYM[S.leadSuit]}.` + tip;
+  return `${who} turn. No ${SYM[S.leadSuit]}, play any card.` + tip;
 }
+// Khul: on the open hand's turn, the bid winner plays it from the bottom strip
+const myCards = () => (S.ask && S.ask.open && S.open ? S.open.hand : S.hand) || [];
 
 /* ---------- timers ---------- */
 function tickTimers() {
@@ -532,6 +565,8 @@ function createSheet(practice) {
   if (newbie) { homeJ = false; if (!createSheet.seen) homeL = 6; createSheet.seen = true; } // beginners start with Quick (6 hands)
   const lockTxt = `Play ${handsToGo('ch')} to unlock it`;
   const jTrain = mySkill() === 1; // Joker not learned yet: choosing it starts Joker training with bots
+  const khulOk = !newbie && !!(PROFILE && PROFILE.tester); // Khul beta: closed testers only (server checks too)
+  if (!khulOk) homeK = false;
   openModal('create', `<div class="eyebrow">${practice ? 'Practice with bots' : 'New table'}</div>
     <h2>${practice ? 'Set up a practice game' : 'Create a table'}</h2>
     ${nameField()}
@@ -542,6 +577,7 @@ function createSheet(practice) {
     <div class="field"><span>Players</span><div class="seg" id="segN">
       <button data-n="4">4<small>1 deck</small></button><button data-n="6">6<small>78 cards</small></button><button data-n="8">8<small>2 decks</small></button></div></div>
     <div class="field"><span>Mode</span><div class="seg text" id="segJ"><button data-j="0">Classic</button><button data-j="1" class="${newbie ? 'locked' : ''}">${newbie ? '🔒 ' : ''}Joker mode</button></div>${newbie ? `<small class="lock-note">🔒 Joker: ${lockTxt}</small>` : jTrain ? `<small class="lock-note" id="jNote" ${homeJ ? '' : 'hidden'}>🃏 New to Joker mode? You'll play Joker training with bots first. Play ${handsToGo('jh')} and Joker is open for all your tables.</small>` : ''}</div>
+    ${khulOk ? `<div class="field"><span>Khul <small class="beta-tag">beta</small></span><div class="seg text" id="segK"><button data-k="0">Off</button><button data-k="1">On</button></div><small class="lock-note" id="kNote" ${homeK ? '' : 'hidden'}>4 players, link only. Bidding opens at 8. The bid winner's partner opens their cards and the bid winner plays them.</small></div>` : ''}
     <div class="field"><span>Game length</span><div class="seg" id="segL">
       <button data-l="6">Quick<small>6 hands</small></button><button data-l="10">Normal<small>10 hands</small></button><button data-l="0">Full<small>no limit</small></button></div></div>
     ${practice && !newbie ? COACH_FIELD : ''}
@@ -551,6 +587,9 @@ function createSheet(practice) {
     <div class="err" id="homeErr"></div>
     <button class="linkbtn" id="backHome">Back</button>`);
   const sync = () => {
+    if (homeK) { homeN = 4; homePub = false; } // Khul beta: 4 players, link-only tables
+    document.querySelectorAll('#segK button').forEach(b => b.classList.toggle('on', (b.dataset.k === '1') === homeK));
+    if ($('kNote')) $('kNote').hidden = !homeK;
     document.querySelectorAll('#segN button').forEach(b => b.classList.toggle('on', +b.dataset.n === homeN));
     document.querySelectorAll('#segJ button').forEach(b => b.classList.toggle('on', (b.dataset.j === '1') === homeJ));
     document.querySelectorAll('#segL button').forEach(b => b.classList.toggle('on', +b.dataset.l === homeL));
@@ -566,8 +605,9 @@ function createSheet(practice) {
   if ($('segS')) $('segS').onclick = e => { const b = e.target.closest('button'); if (b) { homeSwap = b.dataset.s === '1'; sync(); } };
   if ($('segC')) $('segC').onclick = e => { const b = e.target.closest('button'); if (b) { homeCoach = b.dataset.c === '1'; store.set('rb-coach', homeCoach ? '1' : '0'); sync(); } };
   sync();
-  $('segP').onclick = e => { const b = e.target.closest('button'); if (b) { homePub = b.dataset.p === '1'; sync(); } };
-  $('segN').onclick = e => { const b = e.target.closest('button'); if (b) { homeN = +b.dataset.n; sync(); } };
+  $('segP').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (homeK && b.dataset.p === '1') { $('homeErr').textContent = 'Khul tables are link only for now.'; return; } homePub = b.dataset.p === '1'; sync(); };
+  $('segN').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (homeK && +b.dataset.n !== 4) { $('homeErr').textContent = 'Khul is 4 players for now.'; return; } homeN = +b.dataset.n; sync(); };
+  if ($('segK')) $('segK').onclick = e => { const b = e.target.closest('button'); if (b) { homeK = b.dataset.k === '1'; $('homeErr').textContent = ''; sync(); } };
   $('segJ').onclick = e => { const b = e.target.closest('button'); if (!b) return;
     if (newbie && b.dataset.j === '1') { $('homeErr').textContent = `Joker mode is locked. ${lockTxt}.`; return; }
     homeJ = b.dataset.j === '1'; if ($('jNote')) $('jNote').hidden = !homeJ;
@@ -1235,7 +1275,7 @@ function lobbyScreen() {
   const mySeat = S.seats.find((p, i) => i === 0 && me0());
   const ordered = S.seats.map((p, i) => ({ p, i })).sort((a, b) => a.p.real - b.p.real);
   const link = shareLink();
-  const wa = 'https://wa.me/?text=' + encodeURIComponent(`Join my Patta Party table (${S.n} players${S.joker ? ', Joker mode' : ''}): ${link}`);
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(`Join my Patta Party table (${S.n} players${S.joker ? ', Joker mode' : ''}${S.khul ? ', Khul' : ''}): ${link}`);
   const seats = ordered.map(({ p, i }) => {
     const mine = i === 0 && me0();
     const team = S.spectator ? (i % 2 === 0 ? 'Orange team' : 'Blue team') : (i % 2 === 0 ? 'Your team' : 'Opponents');
@@ -1252,7 +1292,7 @@ function lobbyScreen() {
   const dupAsk = S.dup && dupNo !== S.code + S.dup.real ? `<div class="dup-ask"><b>${esc(S.dup.name)} is already sitting here.</b><span>Is that you on another phone or app?</span>
       <div class="btns"><button class="primary" id="dupYes">Yes, play here</button><button class="secondary" id="dupNo">No, I'm someone else</button></div></div>` : '';
   openModal('lobby', `${dupAsk}<div class="lob-head"><div><div class="eyebrow">Table code</div><div class="codebig">${esc(S.code)}</div></div>
-    <p class="hint">${S.n} players · ${S.joker ? 'Joker' : 'Classic'}<br>${S.limit ? S.limit + ' hands' : 'no hand limit'}</p></div>
+    <p class="hint">${S.n} players · ${modeName()}<br>${S.limit ? S.limit + ' hands' : 'no hand limit'}</p></div>
     ${S.isHost ? `<div class="field"><span>Game length</span><div class="seg" id="lobbyL">
       <button data-l="6" class="${S.limit === 6 ? 'on' : ''}">Quick<small>6 hands</small></button><button data-l="10" class="${S.limit === 10 ? 'on' : ''}">Normal<small>10 hands</small></button><button data-l="0" class="${!S.limit ? 'on' : ''}">Full<small>no limit</small></button></div></div>` : ''}
     <div class="share"><span class="link" id="linkTxt" hidden>${esc(link)}</span>
@@ -1277,7 +1317,7 @@ function lobbyScreen() {
 // Invite from the table during a game: same link, WhatsApp and friends options as the waiting screen
 function tableInviteSheet() {
   const link = shareLink();
-  const wa = 'https://wa.me/?text=' + encodeURIComponent(`Join my Patta Party table (${S.n} players${S.joker ? ', Joker mode' : ''}): ${link}`);
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(`Join my Patta Party table (${S.n} players${S.joker ? ', Joker mode' : ''}${S.khul ? ', Khul' : ''}): ${link}`);
   openModal('tinvite', `<div class="eyebrow">Table code</div><div class="codebig">${esc(S.code)}</div>
     <div class="share"><span class="link" id="linkTxt">${esc(link)}</span>
       <div class="btns"><button class="secondary" id="copyBtn">Copy link</button><a class="secondary" href="${wa}" target="_blank" rel="noopener">WhatsApp</a></div></div>
@@ -1363,7 +1403,7 @@ function render() {
   if (S.deadline) { deadlineAt = Date.now() + S.deadline; deadlineTotal = S.gphase === 'play' ? 8000 : 20000; } else deadlineAt = 0;
   if (!S.ask || S.ask.kind !== 'play') selected = null;
 
-  renderTricks(); renderHeader(); renderSeats(); renderHand(); renderStatus(); renderTrickCards();
+  renderTricks(); renderHeader(); renderSeats(); renderHand(); renderOpen(); renderStatus(); renderTrickCards();
   const t = myTurnText() || (S.ask && S.ask.kind === 'bid' ? 'Your bid' : S.ask && S.ask.kind === 'trump' ? 'Call trump' : null);
   if (t) $('stMain').textContent = t;
   renderAsk(); applyVoiceMutes();
@@ -1445,6 +1485,7 @@ function onFx(f) {
       sfx(f.team === 0 && me0() ? 'trickUs' : 'trickThem');
       break;
     }
+    case 'open': sfx('trump'); announce('Khul', '🂠', `${esc(nm(f.seat))}'s cards open`, colourNames(f.sub || ''), 'jann', 1800); break;
     case 'stuck': sfx('lose'); announce('Stuck', '⇄', `${esc(nm(f.seat))} can't lead`, `${teamName(f.team)} take ${f.left} trick${f.left > 1 ? 's' : ''}`, 'jann', 2000); break;
     case 'handEnd': {
       const mine = me0() && f.team === 0;
@@ -1806,7 +1847,8 @@ async function createTable(practice) {
     practice = true; homeN = 4; homePub = false;
     homeCoach = store.get('rb-coach') === '1' || (!store.get('rb-jtrain') && store.get('rb-coach') !== '0'); store.set('rb-jtrain', '1');
   }
-  const r = await send('create', { n: homeN, joker: homeJ, limit: homeL, pub: homePub, swap: !practice && !homePub && homeSwap, guided: !!(practice && homeCoach), region: myRegion(), first: FIRST_TRY || undefined });
+  const khul = homeK && !FIRST_TRY; // Khul beta: no tutorial on Khul tables
+  const r = await send('create', { n: homeN, joker: homeJ, limit: homeL, pub: homePub && !khul, swap: !practice && !homePub && homeSwap, guided: !!(practice && homeCoach && !khul), khul: khul || undefined, region: myRegion(), first: FIRST_TRY || undefined });
   FIRST_TRY = 0;
   awaitingCreate = false;
   if (!r || !r.ok) return;

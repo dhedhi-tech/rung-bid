@@ -244,13 +244,15 @@ function skillOf(p) {
   return k != null ? k : ((p.games || 0) >= 5 ? 2 : (p.hands || 0) >= 5 ? 1 : 0); // 5 hands played (Nov 26 2026)
 }
 function setSkill(p, k) { if (k <= skillOf(p)) return false; p.equipped = { ...(p.equipped || {}), skill: k }; if (!p._unsaved) save(p); return true; } // a new guest is saved only once they play
+// Closed testers: Google accounts made before Play production (Nov 14 2026). They get beta features first (Khul).
+function isTester(p) { return !!(p && !p._guest && p.created_at && p.created_at < '2026-11-14'); }
 function view(p) {
   if (!p) return null;
   const L = levelOf(p.xp), base = xpForLevel(L), next = xpForLevel(L + 1);
   return {
     name: p.name, avatar: p.avatar, av: avOf(p), pic: p.pic && !p.pic.startsWith('data:') ? p.pic : (p.pic ? 'u' : ''), level: L, xp: p.xp, levelXp: p.xp - base, levelNeed: next - base, coins: p.coins,
     games: p.games, wins: p.wins, hands: p.hands, handWins: p.hand_wins, bidsMade: p.bids_made, bidsTotal: p.bids_total, sweeps: p.sweeps,
-    owned: p.owned, equipped: p.equipped, skill: skillOf(p), guest: !!p._guest,
+    owned: p.owned, equipped: p.equipped, skill: skillOf(p), guest: !!p._guest, tester: isTester(p),
     store: Object.entries(STORE).map(([id, it]) => ({ id, ...it, owned: p.owned.includes(id), locked: !!(it.level && L < it.level) })),
   };
 }
@@ -284,5 +286,5 @@ function handGains(info, seatIdx) {
 
 module.exports = {
   enabled, DEV, config: () => ({ auth: enabled || DEV, supabaseUrl: enabled ? SB_URL : '', anonKey: enabled ? ANON : '', dev: DEV && !enabled }),
-  verify, load, view, deleteAccount, avOf, leaderboard, people, setPic, picData, AVATARS, award, claimDaily, buy, equip, handGains, levelOf, STORE, XP, COINS, skillOf, setSkill, loadGuest, mergeGuest, save,
+  verify, load, view, isTester, deleteAccount, avOf, leaderboard, people, setPic, picData, AVATARS, award, claimDaily, buy, equip, handGains, levelOf, STORE, XP, COINS, skillOf, setSkill, loadGuest, mergeGuest, save,
 };
