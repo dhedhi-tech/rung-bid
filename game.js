@@ -24,6 +24,7 @@ function turnRule(hands) {
   const st = EASE_STEPS.find(s => hands < s[0]);
   return st ? { ms: { play: st[1], bid: st[2], trump: st[2] }, miss: st[3] } : { ms: TURN_MS, miss: 2 };
 }
+const KHUL_MS = { play: 20000, bid: 30000, trump: 30000 }; // Khul: more thinking time (manager, Dec 14 2026: 26 cards to plan with)
 const HIDE_AWAY_MS = 10000, AWAY_SWAP_MS = +process.env.RB_AWAY_SWAP_MS || 180000; // away after 10s out of the app; seat to the waiting list after 3 min away
 const HAND_END_MS = 9000 * SPEED;
 
@@ -517,7 +518,7 @@ class Table {
     }
     const guided = this.guidedOn();
     const rule = turnRule(this.handsOf ? this.handsOf(this.seats[cs].pid) : 99); // new players get more time (server sets handsOf)
-    const ms = rule.ms[kind];
+    const ms = this.khul ? Math.max(rule.ms[kind], KHUL_MS[kind]) : rule.ms[kind];
     G.deadline = guided ? 0 : Date.now() + ms; // guided practice: no turn timer
     if (guided) { try { askView = { ...askView, hint: this.coachHint(seat, kind) }; } catch (e) { console.error('coach', e); } }
     return new Promise((resolve, reject) => {

@@ -267,7 +267,7 @@ function renderHand() {
     return;
   }
   el.style.height = '';
-  const hand = sortHand(myCards()), cw = sizeCards();
+  const hand = sortHand(S.hand || []), cw = sizeCards();
   const W = el.clientWidth, k = hand.length;
   // Fan: cards tilt out from the middle and the outer ones sit a little lower, like cards held in a hand
   const mid = (k - 1) / 2, tilt = k > 1 ? Math.min(3, 26 / (k - 1)) : 0, drop = Math.min(12, cw * 0.2);
@@ -287,7 +287,7 @@ function renderHand() {
 // Khul: a line over the bottom cards when they are the partner's open cards, or when my own cards are open
 function openTag() {
   if (!S.open) return '';
-  if (S.ask && S.ask.open) return `<div class="open-tag pick">${esc(nm(S.open.seat))}'s cards · your pick</div>`;
+  if (S.ask && S.ask.open) return `<div class="open-tag pick">Your pick: tap ${esc(nm(S.open.seat))}'s cards at the top</div>`;
   if (S.open.seat === 0 && me0()) return `<div class="open-tag">Your cards are open · ${esc(nm(S.bid.seat))} plays them</div>`;
   return '';
 }
@@ -298,9 +298,14 @@ function renderOpen() {
   if (!o || (o.seat === 0 && me0()) || !o.hand.length || S.phase !== 'game') { el.hidden = true; return; }
   const hand = sortHand(o.hand), rows = [];
   for (const c of hand) { const k = isJ(c) ? 'J' : c.s; let r = rows.find(x => x.k === k); if (!r) rows.push(r = { k, cards: [] }); r.cards.push(c); }
-  const legal = S.ask && S.ask.open ? new Set(S.ask.legal) : null;
-  el.innerHTML = `<div class="oh-head">Open</div>` + rows.map(r => r.k === 'J' ? `<div class="oh-row">${r.cards.map(() => '🃏').join(' ')}</div>`
-    : `<div class="oh-row"><b class="oh-s ${RED(r.k) ? 'red' : ''}">${SYM[r.k]}</b>${r.cards.map(c => `<span class="${legal && !legal.has(c.id) ? 'dim' : ''}">${RL(c.r)}</span>`).join(' ')}</div>`).join('');
+  // My pick (bid winner): the box gets bigger and its cards can be tapped (twice on phones, like the hand)
+  const pick = !!(S.ask && S.ask.open), legal = pick ? new Set(S.ask.legal) : null;
+  const one = c => { const cls = ['oh-c', legal ? (legal.has(c.id) ? 'legal' : 'dim') : '', selected === c.id ? 'sel' : ''].join(' ');
+    const face = isJ(c) ? '🃏' : RL(c.r);
+    return pick ? `<button class="${cls}" data-id="${c.id}">${face}</button>` : `<span class="${cls}">${face}</span>`; };
+  el.classList.toggle('pick', pick);
+  el.innerHTML = `<div class="oh-head">${pick ? 'Your pick · tap to play' : 'Open'}</div>` + rows.map(r => r.k === 'J' ? `<div class="oh-row">${r.cards.map(one).join('')}</div>`
+    : `<div class="oh-row"><b class="oh-s ${RED(r.k) ? 'red' : ''}">${SYM[r.k]}</b>${r.cards.map(one).join('')}</div>`).join('');
   el.hidden = false;
   // Place it beside the seat: right of a top seat, under a side seat; kept inside the table
   const T = $('table'), tw = T.clientWidth, th = T.clientHeight, p = seatPos(o.seat), cx = p.x / 100 * tw, cy = p.y / 100 * th;
@@ -1532,6 +1537,16 @@ function stickerTray() {
 document.addEventListener('pointerdown', e => { const t = $('stkTray'); if (t && !t.hidden && !e.target.closest('#stkTray,#stkBtn')) t.hidden = true; });
 
 /* ---------- input ---------- */
+// Khul: the bid winner taps the partner's open cards in the box at the top
+$('openHand').addEventListener('click', e => {
+  const el = e.target.closest('.oh-c'); if (!el || !S || !S.ask || S.ask.kind !== 'play' || !S.ask.open) return;
+  const id = +el.dataset.id;
+  if (!S.ask.legal.includes(id)) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); return; }
+  if (coarse && selected !== id) { selected = id; renderOpen(); return; }
+  selected = null;
+  S.ask = null; renderHand(); renderOpen(); renderSeats();
+  send('act', { kind: 'play', value: id });
+});
 $('hand').addEventListener('click', e => {
   const take = e.target.closest('button[data-take]');
   if (take) { send('sit', +take.dataset.take); return; }

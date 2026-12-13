@@ -46,6 +46,7 @@ Live on Render (auto-deploys every push to `main`), accounts in Supabase, code o
 - Scoring as normal + all-13 bonus: a sweep/whitewash is locked when the result is decided (`G.lock`, `khulDone`), play goes on while all 13 is possible; bidding team all 13 = 2x bid + 13, other team all 13 = 4x bid + 26 (`all13` in the result). Bots: `khulBotBid` (opener bids 8, others +1 when their cards are worth more), they play the open hand with the normal bot logic.
 - Sim: 150 bot games 4p classic and Joker, no errors, scoring checked; bid made ~46% (forced 8 opener).
 - No Kaka at Khul tables (manager, Dec 14 2026, after the first testers' games): `kakaSeat` keeps him off.
+- Dec 14 2026 (manager): more thinking time at Khul tables (`KHUL_MS`: card 20s, bid/trump 30s; new players keep their longer times). The bid winner's own cards stay in the bottom strip; the partner's cards are played from the open box at the top, which grows and becomes tappable on their turn (`renderOpen` pick mode, two taps on phones, `#openHand` click handler).
 
 ## Bots
 - Bidding: hand power vs calibrated average; careful when opponents hold the bid with a trump they have shown (pass and defend if strong in that suit; extra strength needed over 8+). Ansa is happy with the current bidding; an alternative "less shy" version was tested and declined.
