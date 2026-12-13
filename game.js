@@ -689,7 +689,7 @@ class Table {
   testerHere() { return !!this.isTester && this.seats.some(s => !s.bot && s.pid && this.isTester(s.pid)); }
   // At each game start: Kaka takes a bot seat when a closed tester is seated, and leaves when none is
   kakaSeat() {
-    const k = this.seats.findIndex(s => s.bot && s.name === 'Kaka'), on = this.testerHere();
+    const k = this.seats.findIndex(s => s.bot && s.name === 'Kaka'), on = this.testerHere() && !this.khul; // no Kaka at Khul tables (manager, Dec 14 2026)
     if (on && k < 0) { const bots = this.seats.map((s, i) => s.bot ? i : -1).filter(i => i >= 0); if (bots.length) this.seats[bots[Math.floor(Math.random() * bots.length)]].name = 'Kaka'; }
     if (!on && k >= 0) { this.seats[k].name = ''; this.seats[k].name = this.botName(k); }
   }
