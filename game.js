@@ -896,7 +896,84 @@ class Table {
     if (isJ(c)) return false;
     const G = this.G, gone = new Set(G.played.map(x => x.id));
     for (const x of G.players[seat].hand) gone.add(x.id);
+    const mate = this.khulMate(seat); if (mate != null) for (const x of G.players[mate].hand) gone.add(x.id); // Khul: our other hand is no threat
     return !G.fullDeck.some(d => d.s === c.s && d.r >= c.r && d.id !== c.id && !gone.has(d.id));
+  }
+  // ---------- Khul bots (manager, Dec 14 2026: bots should think with the cards they can see) ----------
+  khulAI(seat) { return this.khul && this.G && this.G.dummy != null && this.G.bid && !(this.oldKhulBots && this.oldKhulBots.has(seat % 2)); } // oldKhulBots: tests only
+  // The bid winner plays both hands, so each of the two "sees" the other
+  khulMate(seat) { if (!this.khulAI(seat)) return null; const G = this.G; return seat === G.bid.seat ? G.dummy : seat === G.dummy ? G.bid.seat : null; }
+  // A hand this seat's decision can see: the open hand (everyone), and for the bid winner's side the bid winner's own hand
+  khulSees(seat, p) { if (!this.khulAI(seat)) return null; const G = this.G; return p === G.dummy || p === this.khulMate(seat) ? G.players[p].hand : null; }
+  // Would card c (if it is winning the trick) hold against everyone still to play after me? Known hands are checked card by card,
+  // the others by the cards nobody has seen yet (and the suits they are known to be out of).
+  khulSafe(seat, c, after) {
+    const G = this.G, T = G.trump, lead = G.leadSuit || c.s, team = seat % 2;
+    const over = x => !isJ(x) && ((x.s === c.s && x.r > c.r) || (x.s === T && c.s !== T));
+    const seen = new Set(G.played.map(x => x.id)); for (const x of G.players[seat].hand) seen.add(x.id);
+    for (let p = 0; p < G.n; p++) { const h = this.khulSees(seat, p); if (h) for (const x of h) seen.add(x.id); }
+    const unseen = G.fullDeck.filter(d => !seen.has(d.id) && d.id !== c.id);
+    for (const p of after) {
+      if (p % 2 === team) continue;
+      const h = this.khulSees(seat, p);
+      if (h) {
+        const fol = h.filter(x => x.s === lead), can = fol.length ? fol : h;
+        if (can.some(over) || (!fol.length && G.joker && h.some(isJ))) return false;
+        continue;
+      }
+      const outLead = G.voids[p].has(lead);
+      if (!outLead && c.s === lead && unseen.some(x => x.s === lead && x.r > c.r)) return false;
+      if (outLead && unseen.some(x => x.s === T && (c.s !== T || x.r > c.r))) return false;
+      if (outLead && G.joker && unseen.some(isJ)) return false;
+    }
+    return true;
+  }
+  // Following in Khul: keep a winning card of ours, let our other hand win when it surely will, else take it as cheaply as is safe.
+  // Returns null to fall back to the normal bot play.
+  khulFollow(seat, legal, cur, low) {
+    const G = this.G, T = G.trump, team = seat % 2, mate = this.khulMate(seat);
+    const after = [...Array(G.n - G.trick.length - 1).keys()].map(k => (seat + k + 1) % G.n);
+    const cheap = (a, b) => ((a.s === T) - (b.s === T)) * 100 + (a.r - b.r);
+    if (cur.seat % 2 === team) {
+      if (this.khulSafe(seat, cur.card, after)) return low(legal);
+      const over = legal.filter(c => !isJ(c) && this.beats(c, cur.card) && this.khulSafe(seat, c, after)).sort(cheap);
+      return over.length ? over[0] : null;
+    }
+    if (mate != null && after.includes(mate)) {
+      const mh = G.players[mate].hand, mf = mh.filter(c => c.s === G.leadSuit), ml = mf.length ? mf : mh;
+      const mAfter = after.slice(after.indexOf(mate) + 1);
+      if (ml.some(c => !isJ(c) && this.beats(c, cur.card) && this.khulSafe(mate, c, mAfter))) return low(legal);
+    }
+    const safe = legal.filter(c => !isJ(c) && this.beats(c, cur.card) && this.khulSafe(seat, c, after)).sort(cheap);
+    return safe.length ? safe[0] : null;
+  }
+  // Leading for the bid winner's side in Khul: draw the opponents' trumps, cash sure winners, lead low to our other hand's winners,
+  // or set up a cut in it. Returns null to fall back to the normal lead.
+  khulLead(seat, hand) {
+    const G = this.G, T = G.trump, mate = this.khulMate(seat); if (mate == null) return null;
+    const mh = G.players[mate].hand, of = (h, s) => h.filter(c => c.s === s && !isJ(c));
+    const hi = cs => cs.slice().sort((a, b) => b.r - a.r)[0], lo = cs => cs.slice().sort((a, b) => a.r - b.r)[0];
+    const known = new Set([...G.played, ...hand, ...mh].map(x => x.id));
+    const oppT = G.fullDeck.filter(d => d.s === T && !known.has(d.id)).length;
+    const myT = of(hand, T), mT = of(mh, T);
+    const opps = [0, 1, 2, 3].filter(p => p % 2 !== seat % 2);
+    const oppCuts = s => oppT > 0 && opps.some(p => G.voids[p].has(s));
+    if (oppT > 0 && myT.length + mT.length > oppT) {
+      if (myT.length && this.isBoss(seat, hi(myT))) return hi(myT);
+      if (mT.length && myT.length && this.isBoss(mate, hi(mT))) return lo(myT);
+    }
+    const sides = SUITS.filter(s => s !== T && !oppCuts(s));
+    const boss = hand.filter(c => !isJ(c) && sides.includes(c.s) && this.isBoss(seat, c)).sort((a, b) => b.r - a.r)[0];
+    if (boss) return boss;
+    for (const s of sides) {
+      const m = hi(of(mh, s)), mine = of(hand, s);
+      if (m && mine.length && this.isBoss(mate, m) && mine.every(c => c.r < m.r)) return lo(mine);
+    }
+    if (mT.length && (oppT === 0 || mT.length < myT.length || !myT.length)) for (const s of SUITS) {
+      if (s === T || of(mh, s).length) continue;
+      const mine = of(hand, s).filter(c => !this.isBoss(seat, c)); if (mine.length) return lo(mine);
+    }
+    return null;
   }
   botPlay(seat) {
     const G = this.G, hand = G.players[seat].hand, legal = this.legalCards(hand), T = G.trump, team = seat % 2;
@@ -914,6 +991,7 @@ class Table {
       if (eff.flipped) return lowest(nonJ);
     }
     const cur = this.currentWinner();
+    if (this.khulAI(seat)) { const k = this.khulFollow(seat, legal, cur, lowest); if (k) return k; }
     const leader = G.trick[0].seat, partnerLed = leader % 2 === team && leader !== seat;
     if (cur.seat % 2 === team) {
       if (partnerLed && after > 0 && cur.card.s === G.leadSuit && !this.isBoss(seat, cur.card)) {
@@ -962,9 +1040,12 @@ class Table {
     const others = [...Array(G.n).keys()].filter(i => i !== seat);
     const partners = others.filter(i => i % 2 === team).sort((a, b) => (b === G.bid.seat) - (a === G.bid.seat));
     const opps = others.filter(i => i % 2 !== team);
-    const mayTrump = p => !G.voids[p].has(T);
-    const oppCuts = s => opps.some(p => G.voids[p].has(s) && mayTrump(p));
+    const sees = p => this.khulSees(seat, p); // Khul: hands we can see are known exactly
+    const isVoid = (p, s) => { const h = sees(p); return h ? !h.some(c => c.s === s) : G.voids[p].has(s); };
+    const mayTrump = p => { const h = sees(p); return h ? h.some(c => c.s === T) : !G.voids[p].has(T); };
+    const oppCuts = s => opps.some(p => isVoid(p, s) && mayTrump(p));
     const r = G.returnTo[seat]; G.returnTo[seat] = null;
+    if (this.khulAI(seat)) { const k = this.khulLead(seat, hand); if (k) return k; }
     if (all) {
       // Going for every trick: bidding team pulls out the opponents' trumps with a top trump, then leads cards nobody can beat
       const top = hand.filter(c => c.s === T).sort((a, b) => b.r - a.r)[0];
@@ -977,7 +1058,7 @@ class Table {
     // A lead that sets up partner's cut should be a low card, not an Ace or King that could be wasted
     const cheap = s => { const c = of(s).length ? low(of(s)) : null; return c && (c.r < 13 || this.isBoss(seat, c)) ? c : null; };
     if (r && r.suit !== T && cheap(r.suit) && mayTrump(r.partner)) return cheap(r.suit);
-    for (const p of partners) { if (!mayTrump(p)) continue; for (const s of G.voids[p]) if (s !== T && cheap(s)) return cheap(s); }
+    for (const p of partners) { if (!mayTrump(p)) continue; for (const s of (sees(p) ? SUITS.filter(x => isVoid(p, x)) : G.voids[p])) if (s !== T && cheap(s)) return cheap(s); }
     const trumps = of(T).sort((a, b) => b.r - a.r);
     const safe = hand.filter(c => c.s !== T && !isJ(c) && !oppCuts(c.s));
     const pool = safe.length ? safe : hand.filter(c => c.s !== T && !isJ(c));
