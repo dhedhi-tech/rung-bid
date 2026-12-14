@@ -435,6 +435,7 @@ io.on('connection', socket => {
     if (msg.kind === 'bid') val = val === null || val === 0 ? null : Number(val);
     if (msg.kind === 'play') val = Number(val);
     if (msg.kind === 'trump') val = String(val);
+    if (msg.kind === 'go') val = val ? 1 : 0; // Khul: go for all 13 (1) or end the hand (0)
     const err = table.act(pid, msg.kind, val);
     reply(cb, err);
     const F = table.first;

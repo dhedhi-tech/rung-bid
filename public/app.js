@@ -417,6 +417,14 @@ function renderAsk() {
       const b = e.target.closest('button[data-s]'); if (!b) return;
       hidePanel(); send('act', { kind: 'trump', value: b.dataset.s });
     });
+  } else if (a.kind === 'go') { // Khul: after a clean sweep, go on for all 13 or end the hand
+    const html = timer + `<div class="panel-sub">You made your bid without losing a trick. Your ${a.pts} points are safe either way.</div>
+      <div class="go-grid"><button class="chip-btn go-btn" data-go="1">▶ Go for all 13<small>52 points if you win all ${a.left} left</small></button>
+      <button class="pass-btn" data-go="0">End the hand<small>take ${a.pts} points now</small></button></div>`;
+    showPanel('Clean sweep!', html, e => {
+      const b = e.target.closest('button[data-go]'); if (!b) return;
+      hidePanel(); send('act', { kind: 'go', value: +b.dataset.go });
+    });
   }
   tickTimers();
 }
@@ -1490,6 +1498,7 @@ function onFx(f) {
       sfx(f.team === 0 && me0() ? 'trickUs' : 'trickThem');
       break;
     }
+    case 'go': sfx('trump'); announce('Khul', '🎯', `${esc(nm(f.seat))} ${f.seat === 0 && me0() ? 'go' : 'goes'} for all 13`, '52 points if every trick is won', 'jann', 1800); break;
     case 'open': sfx('trump'); announce('Khul', '🂠', `${esc(nm(f.seat))}'s cards open`, colourNames(f.sub || ''), 'jann', 1800); break;
     case 'stuck': sfx('lose'); announce('Stuck', '⇄', `${esc(nm(f.seat))} can't lead`, `${teamName(f.team)} take ${f.left} trick${f.left > 1 ? 's' : ''}`, 'jann', 2000); break;
     case 'handEnd': {

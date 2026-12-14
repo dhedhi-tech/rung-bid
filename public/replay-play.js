@@ -87,6 +87,8 @@
         G.trump = e.x; G.active = -1; G.roundTrump[r] = { s: e.x, seat: e.s, v: G.bid ? G.bid.value : 6 };
         const sub = e.k === 'call' ? `Called by {n${e.s}}` : e.k === 'change' ? `Changed by {n${e.s}}` : e.k === 'keep' ? `Kept by {n${e.s}}` : 'No raise. Trump stays';
         snap(2000, [{ type: 'trump', s: e.x, sub, seat: e.s }]);
+      } else if (e.t === 'g') { // Khul: the bid winner's choice after a clean sweep
+        if (e.v) snap(1800, [{ type: 'go', seat: e.s }]);
       } else if (e.t === 'o') { // Khul: the bid winner's partner opens their cards
         G.dummy = e.s;
         snap(2000, [{ type: 'open', seat: e.s, sub: G.bid ? `{v${G.bid.seat}:play:plays} them` : '' }]);

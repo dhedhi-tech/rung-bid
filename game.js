@@ -24,7 +24,7 @@ function turnRule(hands) {
   const st = EASE_STEPS.find(s => hands < s[0]);
   return st ? { ms: { play: st[1], bid: st[2], trump: st[2] }, miss: st[3] } : { ms: TURN_MS, miss: 2 };
 }
-const KHUL_MS = { play: 20000, bid: 30000, trump: 30000 }; // Khul: more thinking time (manager, Dec 14 2026: 26 cards to plan with)
+const KHUL_MS = { play: 20000, bid: 30000, trump: 30000, go: 20000 }; // go: after a sweep, continue for all 13 or end // Khul: more thinking time (manager, Dec 14 2026: 26 cards to plan with)
 const HIDE_AWAY_MS = 10000, AWAY_SWAP_MS = +process.env.RB_AWAY_SWAP_MS || 180000; // away after 10s out of the app; seat to the waiting list after 3 min away
 const HAND_END_MS = 9000 * SPEED;
 
@@ -518,7 +518,7 @@ class Table {
     }
     const guided = this.guidedOn();
     const rule = turnRule(this.handsOf ? this.handsOf(this.seats[cs].pid) : 99); // new players get more time (server sets handsOf)
-    const ms = this.khul ? Math.max(rule.ms[kind], KHUL_MS[kind]) : rule.ms[kind];
+    const ms = this.khul ? Math.max(rule.ms[kind] || 0, KHUL_MS[kind] || 0) : rule.ms[kind];
     G.deadline = guided ? 0 : Date.now() + ms; // guided practice: no turn timer
     if (guided) { try { askView = { ...askView, hint: this.coachHint(seat, kind) }; } catch (e) { console.error('coach', e); } }
     return new Promise((resolve, reject) => {
@@ -1163,7 +1163,7 @@ class Table {
       G.trick = []; G.leadSuit = null; this.broadcast();
       await this.sleep(350 * SPEED);
       leader = res.lead;
-      if (this.khul ? this.khulDone() : G.tricksWon[bt] >= v || G.tricksWon[1 - bt] > 13 - v) break;
+      if (this.khul ? await this.khulDone() : G.tricksWon[bt] >= v || G.tricksWon[1 - bt] > 13 - v) break;
     }
   }
   nextDealer() {
@@ -1175,10 +1175,12 @@ class Table {
   async endHand() {
     const G = this.G, bt = G.bid.seat % 2, ot = 1 - bt, v = G.bid.value, tw = G.tricksWon, req = this.need();
     let winner, pts, title, kind, all13 = false;
-    // Khul: a sweep or whitewash is locked when the result is decided; play then goes on, and all 13 tricks add +13 (bidding team) or +26 (other team)
-    if (this.khul && G.lock === 'sweep') { winner = bt; all13 = tw[bt] === 13; pts = 2 * v + (all13 ? 13 : 0); kind = 'sweep'; title = all13 ? `All 13 tricks! {t${bt}} score double + 13` : `Clean sweep. {t${bt}} score double`; }
-    else if (this.khul && G.lock === 'whitewash') { winner = ot; all13 = tw[ot] === 13; pts = 4 * v + (all13 ? 26 : 0); kind = 'whitewash'; title = all13 ? `All 13 tricks! {t${ot}} score 4× + 26` : `Whitewash. {t${ot}} score 4×`; }
-    else if (tw[bt] >= req) { winner = bt; if (tw[ot] === 0) { pts = 2 * v; kind = 'sweep'; title = `Clean sweep. {t${bt}} score double`; } else { pts = v; kind = 'made'; title = `{t${bt}} made the bid`; } }
+    // Khul (manager, Dec 14 2026): made = bid, sweep = 2x (kept even if a trick is lost while going for 13), all 13 tricks = 52, broken = 2x to the other team (no 4x whitewash)
+    if (this.khul) {
+      const sweep = G.lock === 'sweep' || (G.lock == null && tw[ot] === 0);
+      if (tw[bt] >= req) { winner = bt; all13 = tw[bt] === 13; pts = all13 ? 52 : sweep ? 2 * v : v; kind = sweep ? 'sweep' : 'made'; title = all13 ? `All 13 tricks! {t${bt}} score 52` : sweep ? `Clean sweep. {t${bt}} score double` : `{t${bt}} made the bid`; }
+      else { winner = ot; pts = 2 * v; kind = 'broken'; title = `Bid broken. {t${ot}} score double`; }
+    } else if (tw[bt] >= req) { winner = bt; if (tw[ot] === 0) { pts = 2 * v; kind = 'sweep'; title = `Clean sweep. {t${bt}} score double`; } else { pts = v; kind = 'made'; title = `{t${bt}} made the bid`; } }
     else { winner = ot; if (tw[bt] === 0) { pts = 4 * v; kind = 'whitewash'; title = `Whitewash. {t${ot}} score 4×`; } else { pts = 2 * v; kind = 'broken'; title = `Bid broken. {t${ot}} score double`; } }
     G.score += winner === 0 ? pts : -pts; G.won[winner] += pts;
     // Game ends at a 52 point lead, or when the hand limit is reached and one team is ahead (level score: play a decider hand)
@@ -1252,11 +1254,24 @@ class Table {
     const cur = G.bid ? G.bid.value : 7;
     return Math.floor(est) > cur && options.includes(cur + 1) ? cur + 1 : null;
   }
-  // Khul: is the hand over? After a sweep or whitewash is sure, play goes on while one team can still take all 13 tricks
-  khulDone() {
+  // Khul: is the hand over? Made or broken ends it. After a sweep (bid made, no trick lost) the bid winner chooses:
+  // go on for all 13 (52 points; losing a trick still keeps the 2x sweep) or end the hand with the 2x.
+  async khulDone() {
     const G = this.G, bt = G.bid.seat % 2, ot = 1 - bt, v = this.need(), tw = G.tricksWon;
-    if (tw[bt] >= v) { if (G.lock == null) G.lock = tw[ot] === 0 ? 'sweep' : 'made'; return G.lock !== 'sweep' || tw[ot] > 0; }
-    if (tw[ot] > 13 - v) { if (G.lock == null) G.lock = tw[bt] === 0 ? 'whitewash' : 'broken'; return G.lock !== 'whitewash' || tw[bt] > 0; }
+    if (tw[bt] >= v) {
+      if (G.lock == null) G.lock = tw[ot] === 0 ? 'sweep' : 'made';
+      if (G.lock !== 'sweep' || tw[ot] > 0 || tw[bt] >= 13) return true;
+      if (G.go == null) {
+        const seat = G.bid.seat;
+        const go = await this.ask(seat, 'go', { kind: 'go', bid: G.bid.value, pts: 2 * G.bid.value, left: 13 - tw[bt] },
+          () => 1, val => val === 0 || val === 1); // bots (and a timed-out turn) go on: a lost trick still keeps the 2x
+        G.go = !!go; this.rec({ t: 'g', s: seat, v: G.go ? 1 : 0 });
+        this.log(G.go ? `{v${seat}:go:goes} for all 13` : `{v${seat}:end:ends} the hand with a clean sweep`);
+        if (G.go) { G.main = `{n${seat}} goes for all 13`; this.broadcast(); this.fx('go', { seat }); await this.sleep(PACE.trump); }
+      }
+      return !G.go;
+    }
+    if (tw[ot] > 13 - v) { if (G.lock == null) G.lock = 'broken'; return true; }
     return false;
   }
   async playHand() {
@@ -1264,7 +1279,7 @@ class Table {
     Object.assign(G, {
       voids: Array.from({ length: G.n }, () => new Set()), returnTo: Array(G.n).fill(null), hist: [], roundTrump: {}, supportSeat: -1, played: [],
       bid: null, trump: null, acts: {}, trick: [], leadSuit: null, tricksWon: [0, 0], round: 0, phase: 'deal', active: -1, log: [], result: null,
-      dummy: null, lock: null, // Khul: open hand seat, and the locked sweep / whitewash
+      dummy: null, lock: null, go: null, // Khul: open hand seat, the locked sweep, and the bid winner's choice to go for all 13
     });
     G.players.forEach(p => { p.hand = []; p.tricks = 0; });
     G.deck = shuffle(buildDeck(G.n, G.joker));
