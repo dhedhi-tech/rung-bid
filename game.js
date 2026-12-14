@@ -641,6 +641,7 @@ class Table {
     return true;
   }
   talkTrick(res) {
+    if (this.khul) return; // Khul has its own lines (khulTalk*), no generic trick talk
     if (this.kakaTrickEnd()) return;
     const G = this.G, w = G.trick.find(t => t.seat === res.credit) || res.show, team = res.team;
     const human = !this.seats[res.credit].bot, cut = w && !isJ(w.card) && w.card.s === G.trump && G.leadSuit !== G.trump;
@@ -657,6 +658,7 @@ class Table {
       this.botTalk(this.botsOf(bt, b.seat), 0.4, ['Hum hi jeetenge 💪', 'Fikar na karo, saath hain 💪'], '🔥');
   }
   talkHand(winner, kind, over) {
+    if (this.khul) return this.khulTalkHand(winner, kind, over);
     const G = this.G, gw = over ? (G.score > 0 ? 0 : 1) : null;
     if (over) {
       if (!this.botTalk(this.botsOf(gw), 0.9, ['GG! Mazaa aa gaya 👏', 'Kya game thi! GG 🔥'], '👏', true))
@@ -672,8 +674,68 @@ class Table {
     if (L && this.botTalk(this.botsOf(winner), L[0], L[1], L[2], true)) return;
     if (kind === 'broken' || kind === 'whitewash') this.botTalk(this.botsOf(1 - winner), 0.4, ['Koi baat nahi, agli baar 💪', 'Patte hi kharab the 😢'], '😢', true);
   }
-  talkSlow(seat) { this.botTalk(this.botsOf(1 - seat % 2), 0.15, ['Jaldi karo bhai ⏳', 'Soch soch ke chalo, koi jaldi nahi 😄'], null); }
-  talkStart() { this.botTalk(this.botsOf(null), 0.8, ['Salam sab ko 👋', 'Chalo shuru karein! 🃏', 'Aaj to hum hi jeetenge 😎'], '👏', true); }
+  talkSlow(seat) { if (this.khul) return; this.botTalk(this.botsOf(1 - seat % 2), 0.15, ['Jaldi karo bhai ⏳', 'Soch soch ke chalo, koi jaldi nahi 😄'], null); }
+  talkStart() { if (this.khul) return; this.botTalk(this.botsOf(null), 0.8, ['Salam sab ko 👋', 'Chalo shuru karein! 🃏', 'Aaj to hum hi jeetenge 😎'], '👏', true); }
+  // ---------- Khul table talk (manager, Dec 15 2026: generic lines didn't fit Khul) ----------
+  // Only real Khul moments, with the actual cards or bid in the line: the bid, the open hand, going for 13, the hand result.
+  khulHandInfo(seat) {
+    const G = this.G, h = G.players[seat].hand, T = G.trump;
+    return { trumps: h.filter(c => c.s === T).length, aces: h.filter(c => c.r === 14).length, kings: h.filter(c => c.r === 13).length };
+  }
+  khulForced() { const G = this.G, h = G.hist.filter(x => x.v); return h.length === 1 && G.bid.value === 8; } // the forced opening 8 that nobody raised
+  khulTalkBid() {
+    const G = this.G, b = G.bid, bt = b.seat % 2, human = !this.seats[b.seat].bot;
+    if (b.value >= 10) return this.botTalk(this.botsOf(1 - bt), 0.7, [`${b.value} ki boli, partner ke patte dekhe bina? 😮`, `Khul mein ${b.value}! Bada dil hai 😏`], '😮');
+    if (human && this.khulForced()) this.botTalk(this.botsOf(1 - bt), 0.35, ['Majboori ki 8 hai, dekhte hain 😏', 'Kisi ne 8 se upar nahi bola, chalo dekhte hain 👀'], '👀');
+  }
+  khulTalkOpen() {
+    const G = this.G, d = G.dummy, bw = G.bid.seat, { trumps, aces, kings } = this.khulHandInfo(d), big = aces + kings;
+    const strong = trumps >= 4 || big >= 4, weak = trumps <= 1 && big <= 1;
+    const parts = [trumps ? `${trumps} rung` : '', aces ? `${aces} ${aces === 1 ? 'ikka' : 'ikke'}` : ''].filter(Boolean);
+    const what = parts.length ? parts.join(' aur ') : 'na rung na ikka';
+    if (this.seats[d].bot && !this.seats[bw].bot) { // my open cards, a real player plays them
+      const L = strong ? [`${what}, ab aap pe hai 😎`, `Patte ache diye hain, ${what} 💪`] : weak ? ['Maaf karna, patte kamzor hain 🙈', `Sirf ${what}, sambhaal lena 🙏`] : [`${what}, mere patte aap ke hawale 🙏`];
+      if (this.botTalk([d], 0.8, L, strong ? '😎' : weak ? '🙈' : '🙏', true)) return;
+    } else if (this.seats[bw].bot && !this.seats[d].bot) { // a real player's cards are open and I (bot) play them
+      const L = strong ? [`Wah partner, ${what}! 🔥`, 'Kya patte diye hain partner 🔥'] : weak ? ['Partner, patte kuch kamzor hain 😅 koshish karta hoon', `Sirf ${what}... koi baat nahi 💪`] : ['Shukriya partner, ab main sambhaalta hoon 💪', `${what} mil gaye, kaam chal jayega 👍`];
+      if (this.botTalk([bw], strong || weak ? 0.8 : 0.45, L, strong ? '🔥' : '💪', true)) return;
+    }
+    const opps = this.botsOf(1 - bw % 2);
+    if (strong) this.botTalk(opps, 0.5, [`Khula haath to khatarnak hai, ${what} 😬`, `${what} khule hain, mushkil hai 😬`], '😬');
+    else if (weak) this.botTalk(opps, 0.5, ['Khula haath kamzor hai, mauka hai 😏', 'Partner ne zyada madad nahi ki 😏'], '😏');
+  }
+  khulTalkGo(go) {
+    const G = this.G, bw = G.bid.seat, mate = G.dummy, bt = bw % 2;
+    if (!go) return this.botTalk(this.seats[mate].bot ? [mate] : [], 0.5, ['Samajhdari, double le lo 👍', 'Double pakka, shabash 👍'], '👍', true);
+    if (this.seats[bw].bot) return this.botTalk([bw], 0.8, ['13 ke liye ja raha hoon! 🔥', 'Ab poore 13 chahiye 😎'], '🔥', true);
+    if (!this.botTalk(this.seats[mate].bot ? [mate] : [], 0.6, ['Ja yaar, 52 le aa! 🔥', 'Poore 13! Ho sakta hai 💪'], '🔥', true))
+      this.botTalk(this.botsOf(1 - bt), 0.6, ['13? Ek haath to hum le hi lenge 😏', 'Itna lalach? Dekhte hain 😏'], '😏', true);
+  }
+  khulTalkHand(winner, kind, over) {
+    const G = this.G, R = G.result || {}, v = G.bid.value, bt = G.bid.seat % 2, bw = G.bid.seat, mate = G.dummy;
+    if (over) {
+      const gw = G.score > 0 ? 0 : 1;
+      if (!this.botTalk(this.botsOf(gw), 0.9, ['GG! Khul mein maza aa gaya 👏', 'GG! Khula haath, khula khel 🔥'], '👏', true))
+        this.botTalk(this.botsOf(1 - gw), 0.9, ['GG, agli Khul humari 😤', 'Achha khele, GG 🙏'], '🙏', true);
+      return;
+    }
+    if (R.all13) {
+      if (!this.botTalk(this.botsOf(bt), 0.95, ['52! Ek bhi haath nahi diya 🎉', 'Poore 13! 52 humare 🎉'], '🎉', true))
+        this.botTalk(this.botsOf(1 - bt), 0.95, ['13 ke 13! Maan gaye 🙏'], '🙏', true);
+      return;
+    }
+    if (kind === 'sweep' && G.go) { // went for 13 and lost a trick: still double
+      if (!this.botTalk(this.botsOf(1 - bt), 0.85, ['Aakhir ek haath le hi liya 😄 13 nahi bane', '13 ka sapna khatam 😄'], '😄', true))
+        this.botTalk(this.botsOf(bt), 0.8, ['Double to mil gaya, 13 reh gaya 😅'], '😅', true);
+      return;
+    }
+    if (kind === 'sweep') return this.botTalk(this.botsOf(bt), 0.8, [`${v} ki boli, ek haath bhi nahi diya 🧹`, 'Double le liya 🧹'], '🔥', true);
+    if (kind === 'made') return this.botTalk(this.botsOf(bt), 0.35, [`${v} ki boli poori ✅`, `${v} pakki, shabash 👏`], '👏', true);
+    // broken
+    if (this.seats[mate].bot && !this.seats[bw].bot && this.botTalk([mate], 0.6, ['Sorry partner, mere patte kam the 🙏', 'Mere khule patte madad na kar sake 🙏'], '🙏', true)) return;
+    const L = v >= 9 ? [`${v} zyada tha, khula haath bhi na bacha saka 😂`, `${v} ki boli tod di! 😂`] : this.khulForced() ? ['Majboori ki 8 thi, toot gayi 😅', '8 bhi na bani 😂'] : ['Boli tod di! 😂', `${v} bhi na bani 😂`];
+    this.botTalk(this.botsOf(1 - bt), 0.7, L, '😂', true);
+  }
   // ---------- Kaka, the anari (Nov 30 2026, manager) ----------
   // Kaka makes funny blunders: about 1 move in 4 against a real player, rarely (1 in 12, cards only) as a real player's partner.
   // Never in the guided first hand, and never as a real player's partner when their team is behind near the end.
@@ -1315,6 +1377,7 @@ class Table {
     await this.deal(13);
     G.phase = 'bid'; G.acts = {};
     await this.biddingRound(1);
+    this.khulTalkBid();
     await this.callTrump();
     G.roundTrump[1] = { s: G.trump, seat: G.bid.seat, v: G.bid.value };
     G.dummy = (G.bid.seat + 2) % G.n;
@@ -1322,6 +1385,7 @@ class Table {
     this.log(`{v${G.dummy}:open:opens} the cards. {v${G.bid.seat}:play:plays} them`);
     G.main = `{n${G.dummy}} opens the cards`;
     this.broadcast(); this.fx('open', { seat: G.dummy, sub: `{v${G.bid.seat}:play:plays} them` });
+    this.khulTalkOpen();
     await this.sleep(PACE.trump);
   }
   // Bots: opener bids 8; others raise by one while their cards (plus a little for seeing the partner's hand) are worth more
@@ -1346,7 +1410,7 @@ class Table {
         const seat = G.bid.seat;
         const go = await this.ask(seat, 'go', { kind: 'go', bid: G.bid.value, pts: 2 * G.bid.value, left: 13 - tw[bt] },
           () => 1, val => val === 0 || val === 1); // bots (and a timed-out turn) go on: a lost trick still keeps the 2x
-        G.go = !!go; this.rec({ t: 'g', s: seat, v: G.go ? 1 : 0 });
+        G.go = !!go; this.rec({ t: 'g', s: seat, v: G.go ? 1 : 0 }); this.khulTalkGo(G.go);
         this.log(G.go ? `{v${seat}:go:goes} for all 13` : `{v${seat}:end:ends} the hand with a clean sweep`);
         if (G.go) { G.main = `{n${seat}} goes for all 13`; this.broadcast(); this.fx('go', { seat }); await this.sleep(PACE.trump); }
       }
