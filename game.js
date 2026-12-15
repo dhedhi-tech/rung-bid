@@ -983,7 +983,7 @@ class Table {
         if (can.some(over) || (!fol.length && G.joker && h.some(isJ))) return false;
         continue;
       }
-      const outLead = G.voids[p].has(lead);
+      const outLead = G.voids[p].has(lead) || !unseen.some(x => x.s === lead); // shown out, or every card of the suit is accounted for
       if (!outLead && c.s === lead && unseen.some(x => x.s === lead && x.r > c.r)) return false;
       if (outLead && unseen.some(x => x.s === T && (c.s !== T || x.r > c.r))) return false;
       if (outLead && G.joker && unseen.some(isJ)) return false;
@@ -992,8 +992,8 @@ class Table {
   }
   // Following in Khul: keep a winning card of ours, let our other hand win when it surely will, else take it as cheaply as is safe.
   // Returns null to fall back to the normal bot play.
-  khulFollow(seat, legal, cur, low) {
-    const G = this.G, T = G.trump, team = seat % 2, mate = this.khulMate(seat);
+  khulFollow(seat, legal, cur, low0) {
+    const G = this.G, T = G.trump, team = seat % 2, mate = this.khulMate(seat), low = cs => this.khulLow(seat, cs) || low0(cs);
     const after = [...Array(G.n - G.trick.length - 1).keys()].map(k => (seat + k + 1) % G.n);
     const cheap = (a, b) => ((a.s === T) - (b.s === T)) * 100 + (a.r - b.r);
     if (cur.seat % 2 === team) {
@@ -1003,11 +1003,28 @@ class Table {
     }
     if (mate != null && after.includes(mate)) {
       const mh = G.players[mate].hand, mf = mh.filter(c => c.s === G.leadSuit), ml = mf.length ? mf : mh;
-      const mAfter = after.slice(after.indexOf(mate) + 1);
-      if (ml.some(c => !isJ(c) && this.beats(c, cur.card) && this.khulSafe(mate, c, mAfter))) return low(legal);
+      // Leave it to our other hand only if its card beats every opponent still to play, also the one playing before it
+      if (ml.some(c => !isJ(c) && this.beats(c, cur.card) && this.khulSafe(mate, c, after))) return low(legal);
     }
     const safe = legal.filter(c => !isJ(c) && this.beats(c, cur.card) && this.khulSafe(seat, c, after)).sort(cheap);
     return safe.length ? safe[0] : null;
+  }
+  // Khul: the card to give up when not trying to win. Following suit: the lowest. Not following: a card that isn't a sure winner
+  // (lowest first, trumps last), so our winners stay for later.
+  khulLow(seat, cs) {
+    const G = this.G, T = G.trump, pool = cs.filter(c => !isJ(c)); if (!pool.length) return null;
+    if (G.leadSuit && pool.every(c => c.s === G.leadSuit)) return pool.slice().sort((a, b) => a.r - b.r)[0];
+    const side = pool.filter(c => c.s !== T), weak = side.filter(c => !this.isBoss(seat, c));
+    const from = weak.length ? weak : side.length ? side : pool;
+    return from.slice().sort((a, b) => a.r - b.r)[0];
+  }
+  // Khul: before cashing a suit, lead a low card to our other hand when its cards there are all winners and it has fewer of them,
+  // so its winners take their own tricks instead of falling under ours.
+  khulUnblock(seat, mate, hand, s) {
+    const G = this.G, mine = hand.filter(c => c.s === s && !isJ(c)), theirs = G.players[mate].hand.filter(c => c.s === s && !isJ(c));
+    if (!mine.length || !theirs.length || theirs.length >= mine.length || !theirs.every(c => this.isBoss(mate, c))) return null;
+    const lowMine = mine.filter(c => c.r < Math.min(...theirs.map(x => x.r))).sort((a, b) => a.r - b.r);
+    return lowMine[0] || null;
   }
   // Leading for the bid winner's side in Khul: draw the opponents' trumps, cash sure winners, lead low to our other hand's winners,
   // or set up a cut in it. Returns null to fall back to the normal lead.
@@ -1019,12 +1036,17 @@ class Table {
     const oppT = G.fullDeck.filter(d => d.s === T && !known.has(d.id)).length;
     const myT = of(hand, T), mT = of(mh, T);
     const opps = [0, 1, 2, 3].filter(p => p % 2 !== seat % 2);
-    const oppCuts = s => oppT > 0 && opps.some(p => G.voids[p].has(s));
+    const unseenIn = s => G.fullDeck.filter(d => d.s === s && !known.has(d.id)).length;
+    // Opponents can cut a suit if one has shown out of it, or (by counting) they hold at most one card of it between them
+    const oppCuts = s => oppT > 0 && (opps.some(p => G.voids[p].has(s)) || unseenIn(s) <= 1);
     if (oppT > 0 && myT.length + mT.length > oppT) {
+      const ub = this.khulUnblock(seat, mate, hand, T); if (ub) return ub;
       if (myT.length && this.isBoss(seat, hi(myT))) return hi(myT);
       if (mT.length && myT.length && this.isBoss(mate, hi(mT))) return lo(myT);
+      if (myT.length && myT.length + mT.length >= oppT + 2) return lo(myT); // pull their trumps before our side winners get cut
     }
     const sides = SUITS.filter(s => s !== T && !oppCuts(s));
+    for (const s of sides) { const ub = this.khulUnblock(seat, mate, hand, s); if (ub) return ub; }
     const boss = hand.filter(c => !isJ(c) && sides.includes(c.s) && this.isBoss(seat, c)).sort((a, b) => b.r - a.r)[0];
     if (boss) return boss;
     for (const s of sides) {
