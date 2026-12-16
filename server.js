@@ -149,7 +149,7 @@ const cleanPid = s => String(s || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40
 // XP, coins and level badges for signed-in players
 function tableInfo(t) {
   const humans = t.seats.filter(s => !s.bot && s.pid);
-  return { code: t.code, n: t.n, joker: t.joker, lim: t.limit, humans: humans.length, signed: humans.filter(s => pidAuth.has(s.pid)).length };
+  return { code: t.code, n: t.n, joker: t.joker, khul: !!t.khul, lim: t.limit, humans: humans.length, signed: humans.filter(s => pidAuth.has(s.pid)).length };
 }
 // Guests: XP and coins they would have got are kept for a while, so signing in mid-game still saves this game's progress
 const guestPending = new Map(); // pid -> { xp, coins, stats, at }

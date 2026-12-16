@@ -26,6 +26,7 @@ create table if not exists public.game_log (
   hands int                     -- hands played (on finish)
 );
 create index if not exists game_log_at on public.game_log (at);
+alter table public.game_log add column if not exists khul boolean not null default false; -- Khul games (Dec 16 2026, added by Claude via MCP)
 
 -- Only the game server (service key) can read or write these
 alter table public.player_days enable row level security;

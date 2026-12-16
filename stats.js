@@ -63,7 +63,7 @@ function appSeen(pid, uid) {
 let appWarned = false;
 
 function logGame(row) {
-  const r = { kind: row.kind, code: row.code, n: row.n, joker: !!row.joker, lim: row.lim, humans: row.humans, signed: row.signed, hands: row.hands || null };
+  const r = { kind: row.kind, code: row.code, n: row.n, joker: !!row.joker, khul: !!row.khul, lim: row.lim, humans: row.humans, signed: row.signed, hands: row.hands || null };
   if (!enabled) { mem.log.push({ ...r, at: Date.now() }); if (mem.log.length > 20000) mem.log.shift(); return; }
   sb('/rest/v1/game_log', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(r) }).catch(quiet);
 }
@@ -167,7 +167,7 @@ async function report() {
   let modes = null;
   try {
     const since = new Date(Date.now() - 30 * 86400000).toISOString();
-    modes = countModes((await sb(`/rest/v1/game_log?select=n,joker,lim&kind=eq.start&at=gte.${since}&limit=50000`)).data || []);
+    modes = countModes((await sb(`/rest/v1/game_log?select=n,joker,lim,khul&kind=eq.start&at=gte.${since}&limit=50000`)).data || []);
   } catch (e) { modes = null; }
   let first = null;
   try { first = (await sb('/rest/v1/first_games?select=*&order=started_at.desc&limit=40')).data || []; } catch (e) { first = null; }
@@ -190,7 +190,8 @@ async function report() {
 }
 function countModes(rows) {
   const m = {}; for (const n of [4, 6, 8]) m[n] = { joker: 0, plain: 0 };
-  for (const r of rows) if (m[r.n]) m[r.n][r.joker ? 'joker' : 'plain']++;
+  m.khul = { joker: 0, plain: 0 }; // Khul games (4 players) counted on their own row (manager, Dec 16 2026)
+  for (const r of rows) { const row = r.khul ? m.khul : m[r.n]; if (row) row[r.joker ? 'joker' : 'plain']++; }
   // Game length chosen: 6 hands (Quick), 10 (Normal), 0 = no limit (Full)
   m.lim = { 6: 0, 10: 0, 0: 0 };
   for (const r of rows) if (r.lim in m.lim) m.lim[r.lim]++;

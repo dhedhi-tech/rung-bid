@@ -225,11 +225,11 @@ function show(j, warn) {
     <div class="tile"><b>${pct(sum(d30, 'p8'), started30)}</b><span>8 players</span></div>
     <div class="tile"><b>${pct(sum(d30, 'bot_games'), started30)}</b><span>solo vs bots</span></div>
   </div>
-  ${j.modes ? (() => { const M = j.modes, all = [4, 6, 8].reduce((a, n) => a + M[n].joker + M[n].plain, 0);
-    const tj = [4, 6, 8].reduce((a, n) => a + M[n].joker, 0), tp = [4, 6, 8].reduce((a, n) => a + M[n].plain, 0);
+  ${j.modes ? (() => { const M = j.modes, K = M.khul ? ['4', 'khul', '6', '8'] : [4, 6, 8], all = K.reduce((a, n) => a + M[n].joker + M[n].plain, 0);
+    const tj = K.reduce((a, n) => a + M[n].joker, 0), tp = K.reduce((a, n) => a + M[n].plain, 0);
     const cell = (v, base) => `${pct(v, base)} <small class="sub">(${v})</small>`;
     return `<div class="tw" style="margin-top:10px"><table><tr><th>Table size</th><th>Joker</th><th>No Joker</th><th>Total</th></tr>
-      ${[4, 6, 8].map(n => `<tr><td>${n} players</td><td>${cell(M[n].joker, tj)}</td><td>${cell(M[n].plain, tp)}</td><td>${cell(M[n].joker + M[n].plain, all)}</td></tr>`).join('')}
+      ${K.map(n => `<tr><td>${n === 'khul' ? '4 players · Khul' : n + ' players'}</td><td>${cell(M[n].joker, tj)}</td><td>${cell(M[n].plain, tp)}</td><td>${cell(M[n].joker + M[n].plain, all)}</td></tr>`).join('')}
       <tr><td><b>All</b></td><td>${cell(tj, tj)}</td><td>${cell(tp, tp)}</td><td>${cell(all, all)}</td></tr></table></div>
       <div class="sub" style="margin-top:6px">Each column adds up to 100%: of all Joker games, of all games without Joker, and of all games (last 30 days, number of games in brackets).</div>
       ${M.lim ? (() => { const L = M.lim, tot = L[6] + L[10] + L[0];
