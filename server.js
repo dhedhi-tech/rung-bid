@@ -333,9 +333,9 @@ io.on('connection', socket => {
     if (tables.size > 500) return reply(cb, 'Server is busy. Try again in a minute.');
     const code = newCode();
     const guided = !!(opts && opts.guided);
-    // Khul (testers' beta, Dec 2026): only closed testers can make a Khul table; 4 players, link-only (anyone with the link can join)
+    // Khul (testers' beta, Dec 2026): only closed testers can make a Khul table; 4 players. Open (listed in Open tables) or link-only, like any table (manager, Dec 16 2026)
     const khul = !!(opts && opts.khul) && !guided && n === 4 && isTester(pid);
-    const t = new Table(code, { n, khul, joker: !!(opts && opts.joker) && (skillOf(pid) >= 2 || (skillOf(pid) >= 1 && !(opts && opts.pub))), hostId: pid, limit: opts && Number(opts.limit), pub: !!(opts && opts.pub) && !guided && !khul, swap: !!(opts && opts.swap) && !guided, region: opts && ['pk', 'in', 'bd'].includes(opts.region) ? opts.region : 'pk' }, io);
+    const t = new Table(code, { n, khul, joker: !!(opts && opts.joker) && (skillOf(pid) >= 2 || (skillOf(pid) >= 1 && !(opts && opts.pub))), hostId: pid, limit: opts && Number(opts.limit), pub: !!(opts && opts.pub) && !guided, swap: !!(opts && opts.swap) && !guided, region: opts && ['pk', 'in', 'bd'].includes(opts.region) ? opts.region : 'pk' }, io);
     t.guided = guided;
     t.beginnerTable = isBeginner(pid); // made by a beginner: only these show in a beginner's Open tables list
     // A new player's very first game: record how far they get (admin "First games")
@@ -392,7 +392,7 @@ io.on('connection', socket => {
       const mine = t.players.has(pid);
       if (mine && t.phase !== 'over') {
         const host = t.players.get(t.hostId);
-        list.push({ code: t.code, host: host ? host.name : 'Player', n: t.n, joker: t.joker, limit: t.limit, free: t.seats.filter(s => s.bot).length,
+        list.push({ code: t.code, host: host ? host.name : 'Player', n: t.n, joker: t.joker, khul: !!t.khul, limit: t.limit, free: t.seats.filter(s => s.bot).length,
           humans: t.seats.filter(s => !s.bot).length, playing: t.phase === 'game', hand: t.G ? t.G.handNo : 0, mine: true });
         continue;
       }
@@ -402,7 +402,7 @@ io.on('connection', socket => {
       const host = t.players.get(t.hostId);
       const hs = t.seats.filter(s => !s.bot && s.pid);
       const lv = hs.map(s => { const a = pidAuth.get(s.pid); return a ? A.levelOf(a.profile.xp) : 1; });
-      list.push({ code: t.code, host: host ? host.name : 'Player', n: t.n, joker: t.joker, limit: t.limit, free,
+      list.push({ code: t.code, host: host ? host.name : 'Player', n: t.n, joker: t.joker, khul: !!t.khul, limit: t.limit, free,
         beginners: !!t.beginnerTable, lvl: lv.length ? Math.max(...lv) : 1,
         names: t.seats.filter(s => !s.bot && s.pid !== t.hostId).map(s => s.name).slice(0, 3),
         humans: t.seats.filter(s => !s.bot).length, playing: t.phase === 'game', hand: t.G ? t.G.handNo : 0, mine: false });

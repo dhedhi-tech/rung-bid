@@ -546,7 +546,7 @@ function renderRooms(list) {
   const mine = list.filter(r => r.mine), open = list.filter(r => !r.mine);
   const item = r => `<button class="wroom ${r.mine ? 'mine' : ''}" data-code="${esc(r.code)}">
       <span class="wr-main"><b>${esc(r.host)}'s table</b>
-        <span class="wr-tags">${r.mine ? '' : r.beginners ? '<i class="bg">🌱 Beginner table</i>' : `<i>Level ${r.lvl || 1}+</i>`}<i class="${r.joker ? 'jk' : ''}">${r.joker ? '🃏 Joker' : 'No Joker'}</i><i>${r.n} players</i><i>${r.limit === 6 ? 'Quick · 6 hands' : r.limit === 10 ? 'Normal · 10 hands' : 'Full game'}</i></span>
+        <span class="wr-tags">${r.mine ? '' : r.beginners ? '<i class="bg">🌱 Beginner table</i>' : `<i>Level ${r.lvl || 1}+</i>`}${r.khul ? '<i class="kh">Khul</i>' : ''}<i class="${r.joker ? 'jk' : ''}">${r.joker ? '🃏 Joker' : 'No Joker'}</i><i>${r.n} players</i><i>${r.limit === 6 ? 'Quick · 6 hands' : r.limit === 10 ? 'Normal · 10 hands' : 'Full game'}</i></span>
         <span>${r.playing ? `Playing, hand ${r.hand}${r.limit ? ' of ' + r.limit : ''}` : 'Waiting to start'}${r.names && r.names.length ? ` · with ${r.names.map(esc).join(', ')}` : ''}</span></span>
       ${r.mine ? '' : `<span class="wr-free">${r.free ? `${r.free} seat${r.free > 1 ? 's' : ''} free` : 'Full'}</span>`}<span class="wr-go">${r.mine ? 'Continue' : r.free ? (isBeginner() ? 'Play' : 'Join') : 'Watch'}</span></button>`;
   box.innerHTML = (mine.length ? `<div class="wr-head">Your game</div>` + mine.map(item).join('') : '') + (open.length ? `<div class="wr-head">Open tables</div>` + open.map(item).join('') : '');
@@ -590,7 +590,7 @@ function createSheet(practice) {
     <div class="field"><span>Players</span><div class="seg" id="segN">
       <button data-n="4">4<small>1 deck</small></button><button data-n="6">6<small>78 cards</small></button><button data-n="8">8<small>2 decks</small></button></div></div>
     <div class="field"><span>Mode</span><div class="seg text" id="segJ"><button data-j="0">Classic</button><button data-j="1" class="${newbie ? 'locked' : ''}">${newbie ? '🔒 ' : ''}Joker mode</button></div>${newbie ? `<small class="lock-note">🔒 Joker: ${lockTxt}</small>` : jTrain ? `<small class="lock-note" id="jNote" ${homeJ ? '' : 'hidden'}>🃏 New to Joker mode? You'll play Joker training with bots first. Play ${handsToGo('jh')} and Joker is open for all your tables.</small>` : ''}</div>
-    ${khulOk ? `<div class="field"><span>Khul <small class="beta-tag">beta</small></span><div class="seg text" id="segK"><button data-k="0">Off</button><button data-k="1">On</button></div><small class="lock-note" id="kNote" ${homeK ? '' : 'hidden'}>4 players, link only. Bidding opens at 8. The bid winner's partner opens their cards and the bid winner plays them.</small></div>` : ''}
+    ${khulOk ? `<div class="field"><span>Khul <small class="beta-tag">beta</small></span><div class="seg text" id="segK"><button data-k="0">Off</button><button data-k="1">On</button></div><small class="lock-note" id="kNote" ${homeK ? '' : 'hidden'}>4 players. Bidding opens at 8. The bid winner's partner opens their cards and the bid winner plays them.</small></div>` : ''}
     <div class="field"><span>Game length</span><div class="seg" id="segL">
       <button data-l="6">Quick<small>6 hands</small></button><button data-l="10">Normal<small>10 hands</small></button><button data-l="0">Full<small>no limit</small></button></div></div>
     ${practice && !newbie ? COACH_FIELD : ''}
@@ -600,7 +600,7 @@ function createSheet(practice) {
     <div class="err" id="homeErr"></div>
     <button class="linkbtn" id="backHome">Back</button>`);
   const sync = () => {
-    if (homeK) { homeN = 4; homePub = false; } // Khul beta: 4 players, link-only tables
+    if (homeK) homeN = 4; // Khul beta: 4 players (open or link-only, like any table)
     document.querySelectorAll('#segK button').forEach(b => b.classList.toggle('on', (b.dataset.k === '1') === homeK));
     if ($('kNote')) $('kNote').hidden = !homeK;
     document.querySelectorAll('#segN button').forEach(b => b.classList.toggle('on', +b.dataset.n === homeN));
@@ -618,7 +618,7 @@ function createSheet(practice) {
   if ($('segS')) $('segS').onclick = e => { const b = e.target.closest('button'); if (b) { homeSwap = b.dataset.s === '1'; sync(); } };
   if ($('segC')) $('segC').onclick = e => { const b = e.target.closest('button'); if (b) { homeCoach = b.dataset.c === '1'; store.set('rb-coach', homeCoach ? '1' : '0'); sync(); } };
   sync();
-  $('segP').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (homeK && b.dataset.p === '1') { $('homeErr').textContent = 'Khul tables are link only for now.'; return; } homePub = b.dataset.p === '1'; sync(); };
+  $('segP').onclick = e => { const b = e.target.closest('button'); if (!b) return; homePub = b.dataset.p === '1'; sync(); };
   $('segN').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (homeK && +b.dataset.n !== 4) { $('homeErr').textContent = 'Khul is 4 players for now.'; return; } homeN = +b.dataset.n; sync(); };
   if ($('segK')) $('segK').onclick = e => { const b = e.target.closest('button'); if (b) { homeK = b.dataset.k === '1'; $('homeErr').textContent = ''; sync(); } };
   $('segJ').onclick = e => { const b = e.target.closest('button'); if (!b) return;
@@ -1872,7 +1872,7 @@ async function createTable(practice) {
     homeCoach = store.get('rb-coach') === '1' || (!store.get('rb-jtrain') && store.get('rb-coach') !== '0'); store.set('rb-jtrain', '1');
   }
   const khul = homeK && !FIRST_TRY; // Khul beta: no tutorial on Khul tables
-  const r = await send('create', { n: homeN, joker: homeJ, limit: homeL, pub: homePub && !khul, swap: !practice && !homePub && homeSwap, guided: !!(practice && homeCoach && !khul), khul: khul || undefined, region: myRegion(), first: FIRST_TRY || undefined });
+  const r = await send('create', { n: homeN, joker: homeJ, limit: homeL, pub: homePub, swap: !practice && !homePub && homeSwap, guided: !!(practice && homeCoach && !khul), khul: khul || undefined, region: myRegion(), first: FIRST_TRY || undefined });
   FIRST_TRY = 0;
   awaitingCreate = false;
   if (!r || !r.ok) return;
