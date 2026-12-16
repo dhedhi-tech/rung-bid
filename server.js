@@ -243,6 +243,7 @@ function firstStep(pid, rank, hands, patch) {
 const isTester = p => { const a = pidAuth.get(p); return !!(a && A.isTester(a.profile)); };
 function wireProgress(t) {
   t.isBeginner = isBeginner;
+  t.skillOf = skillOf; // Khul tables: experts only (game.js noKhul)
   t.handsOf = handsOf; // turn timer and away rule ease off as hands go up (game.js turnRule)
   const realGame = () => t.seats.some(s => !s.bot && s.pid && !S.isTest(s.pid)); // tables with only Google test phones aren't logged
   t.onGameStart = () => { if (realGame()) S.logGame({ kind: 'start', ...tableInfo(t) }); };
@@ -333,8 +334,8 @@ io.on('connection', socket => {
     if (tables.size > 500) return reply(cb, 'Server is busy. Try again in a minute.');
     const code = newCode();
     const guided = !!(opts && opts.guided);
-    // Khul (testers' beta, Dec 2026): only closed testers can make a Khul table; 4 players. Open (listed in Open tables) or link-only, like any table (manager, Dec 16 2026)
-    const khul = !!(opts && opts.khul) && !guided && n === 4 && isTester(pid);
+    // Khul (beta, Dec 2026): 4 players, open or link-only like any table. Experts only (manager, Dec 16 2026): Joker unlocked (skill 2) to make one or sit at one
+    const khul = !!(opts && opts.khul) && !guided && n === 4 && skillOf(pid) >= 2;
     const t = new Table(code, { n, khul, joker: !!(opts && opts.joker) && (skillOf(pid) >= 2 || (skillOf(pid) >= 1 && !(opts && opts.pub))), hostId: pid, limit: opts && Number(opts.limit), pub: !!(opts && opts.pub) && !guided, swap: !!(opts && opts.swap) && !guided, region: opts && ['pk', 'in', 'bd'].includes(opts.region) ? opts.region : 'pk' }, io);
     t.guided = guided;
     t.beginnerTable = isBeginner(pid); // made by a beginner: only these show in a beginner's Open tables list

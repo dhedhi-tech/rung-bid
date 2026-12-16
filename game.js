@@ -25,6 +25,7 @@ function turnRule(hands) {
   return st ? { ms: { play: st[1], bid: st[2], trump: st[2] }, miss: st[3] } : { ms: TURN_MS, miss: 2 };
 }
 const KHUL_MS = { play: 20000, bid: 30000, trump: 30000, go: 20000 }; // go: after a sweep, continue for all 13 or end // Khul: more thinking time (manager, Dec 14 2026: 26 cards to plan with)
+const KHUL_EXPERTS = 'Khul is for expert players. Unlock Joker mode to play it.';
 const HIDE_AWAY_MS = 10000, AWAY_SWAP_MS = +process.env.RB_AWAY_SWAP_MS || 180000; // away after 10s out of the app; seat to the waiting list after 3 min away
 const HAND_END_MS = 9000 * SPEED;
 
@@ -101,7 +102,7 @@ class Table {
     this.touch();
     if (p.away === 'hidden') { p.away = null; p.missed = 0; } // back in the app after a reconnect
     this.checkResume();
-    if (p.seat == null && this.phase === 'lobby' && !opts.noAutoSeat) {
+    if (p.seat == null && this.phase === 'lobby' && !opts.noAutoSeat && !this.noKhul(pid)) {
       // Joining before the game starts: take the first empty seat (they can still move)
       const free = this.seats.findIndex(s => s.bot);
       if (free >= 0) { this.sit(pid, free); return; }
@@ -134,6 +135,7 @@ class Table {
   sit(pid, seat) {
     const p = this.players.get(pid); if (!p) return 'Not in this table';
     if (!(seat >= 0 && seat < this.n)) return 'No such seat';
+    if (this.noKhul(pid)) return KHUL_EXPERTS;
     const s = this.seats[seat];
     if (s.pid && s.pid !== pid) {
       const other = this.players.get(s.pid);
@@ -172,7 +174,9 @@ class Table {
   lockedTeam(pid) { if (!this.teamLock || this.phase !== 'game') return null; for (const k of this.lockKeys(pid)) if (this.teamLock.has(k)) return this.teamLock.get(k); return null; }
   lockedOut(pid, seat) { const t = this.lockedTeam(pid); return t != null && seat % 2 !== t; }
   // First free bot seat this person may take (own team only if locked)
-  freeSeatFor(pid) { return this.seats.findIndex((s, i) => s.bot && !this.lockedOut(pid, i) && !this.kakaKept(pid, i)); }
+  freeSeatFor(pid) { if (this.noKhul(pid)) return -1; return this.seats.findIndex((s, i) => s.bot && !this.lockedOut(pid, i) && !this.kakaKept(pid, i)); }
+  // Khul is for experts (manager, Dec 16 2026): only players with Joker unlocked (skill 2) sit at a Khul table; others can watch
+  noKhul(pid) { return !!(this.khul && this.skillOf && this.skillOf(pid) < 2); }
   // Kaka's seat (Nov 30 2026, manager): nobody takes it while another bot seat they may sit on is free
   kakaKept(pid, seat) {
     const s = this.seats[seat]; if (!s || !s.bot || s.name !== 'Kaka') return false;
@@ -190,6 +194,7 @@ class Table {
   }
   takeOver(pid, seat) {
     const p = this.players.get(pid), s = this.seats[seat]; if (!p || !s || s.bot) return 'No such seat';
+    if (this.noKhul(pid)) return KHUL_EXPERTS;
     if (p.seat != null) this.freeSeat(p.seat);
     const old = this.players.get(s.pid); if (old) old.seat = null;
     if (this.hostId === s.pid) this.hostId = pid;
@@ -241,6 +246,7 @@ class Table {
   waitingNow() { return this.waitList.filter(id => { const w = this.players.get(id); return w && w.connected && w.seat == null; }); }
   joinWait(pid) {
     const p = this.players.get(pid); if (!p || p.seat != null) return 'You already have a seat';
+    if (this.noKhul(pid)) return KHUL_EXPERTS;
     if (this.phase === 'game') { const free = this.freeSeatFor(pid); if (free >= 0) return this.sit(pid, free); }
     if (!this.waitList.includes(pid)) this.waitList.push(pid);
     this.broadcast(); return null;
@@ -435,7 +441,7 @@ class Table {
       lobbyNames: [...this.players.values()].filter(x => x.connected && x.seat == null).map(x => x.name),
       paused: !!this.paused,
       away: me >= 0 && this.players.get(pid) ? this.players.get(pid).away || null : null,
-      lockTeam: this.lockedTeam(pid),
+      lockTeam: this.lockedTeam(pid), noSit: this.noKhul(pid),
       waiting: this.waitingNow().map(id => this.players.get(id).name), myWait: this.waitingNow().indexOf(pid) + 1, swap: this.swap,
       dup: me < 0 ? (k => (k < 0 ? null : { real: k, name: this.seats[k].name }))(this.sameNameSeat(pid)) : null,
     };

@@ -228,7 +228,7 @@ function renderSeats() {
     const myPick = active && i !== 0 && S.ask && S.ask.open; // Khul: my turn to play the partner's open cards
     const theirPick = active && i === 0 && me0() && S.open && S.open.seat === 0 && S.bid; // Khul: my cards are open, the bid winner plays them
     // Watching: a Sit button right under each bot seat (manager, Nov 21 2026; was a list of names at the bottom)
-    const sit = !me0() && p.bot && !p.keep && !S.dup && (S.phase === 'game' || S.phase === 'over') && (S.lockTeam == null || p.real % 2 === S.lockTeam) ? `<button class="sit-btn" data-take="${p.real}">Sit</button>` : '';
+    const sit = !me0() && p.bot && !p.keep && !S.dup && !S.noSit && (S.phase === 'game' || S.phase === 'over') && (S.lockTeam == null || p.real % 2 === S.lockTeam) ? `<button class="sit-btn" data-take="${p.real}">Sit</button>` : '';
     const tmr = active && deadlineAt ? `<span class="tmr" data-tmr><i></i></span>` : '';
     const talking = p.voice && !p.voice.muted && (talkers.has(p.voice.sid) || (i === 0 && me0() && V.talking));
     const bidding = active && (S.gphase === 'bid' || S.gphase === 'trump');
@@ -259,6 +259,7 @@ function renderHand() {
     el.innerHTML = ''; el.style.height = 'auto';
     if (S.phase === 'game' || S.phase === 'over') {
       const open = S.seats.map((p, i) => ({ p, i })).filter(x => x.p.bot && (S.lockTeam == null || x.p.real % 2 === S.lockTeam));
+      if (S.noSit) { el.innerHTML = '<div class="watchbar">You\'re watching. Khul is for expert players: unlock Joker mode to play it.</div>'; return; }
       if (S.dup) { el.innerHTML = `<div class="watchbar"><b>${esc(S.dup.name)}</b> is away. Is that you? <button id="dupClaim">Yes, play here</button></div>`; $('dupClaim').onclick = () => send('claim'); return; }
       const wl = S.phase === 'game' && !open.length ? (S.myWait ? ` You sit on the first free seat (#${S.myWait} in line). <button id="waitBtn" data-w="0">Cancel</button>` : ` <button id="waitBtn" data-w="1">Sit on first available seat</button>`) : '';
       el.innerHTML = `<div class="watchbar">You're watching.${open.length ? ' Tap <b>Sit</b> under a bot to play.' : ''}${wl}</div>`;
@@ -546,9 +547,9 @@ function renderRooms(list) {
   const mine = list.filter(r => r.mine), open = list.filter(r => !r.mine);
   const item = r => `<button class="wroom ${r.mine ? 'mine' : ''}" data-code="${esc(r.code)}">
       <span class="wr-main"><b>${esc(r.host)}'s table</b>
-        <span class="wr-tags">${r.mine ? '' : r.beginners ? '<i class="bg">🌱 Beginner table</i>' : `<i>Level ${r.lvl || 1}+</i>`}${r.khul ? '<i class="kh">Khul</i>' : ''}<i class="${r.joker ? 'jk' : ''}">${r.joker ? '🃏 Joker' : 'No Joker'}</i><i>${r.n} players</i><i>${r.limit === 6 ? 'Quick · 6 hands' : r.limit === 10 ? 'Normal · 10 hands' : 'Full game'}</i></span>
+        <span class="wr-tags">${r.mine ? '' : r.beginners ? '<i class="bg">🌱 Beginner table</i>' : `<i>Level ${r.lvl || 1}+</i>`}${r.khul ? '<i class="kh">Khul · Experts</i>' : ''}<i class="${r.joker ? 'jk' : ''}">${r.joker ? '🃏 Joker' : 'No Joker'}</i><i>${r.n} players</i><i>${r.limit === 6 ? 'Quick · 6 hands' : r.limit === 10 ? 'Normal · 10 hands' : 'Full game'}</i></span>
         <span>${r.playing ? `Playing, hand ${r.hand}${r.limit ? ' of ' + r.limit : ''}` : 'Waiting to start'}${r.names && r.names.length ? ` · with ${r.names.map(esc).join(', ')}` : ''}</span></span>
-      ${r.mine ? '' : `<span class="wr-free">${r.free ? `${r.free} seat${r.free > 1 ? 's' : ''} free` : 'Full'}</span>`}<span class="wr-go">${r.mine ? 'Continue' : r.free ? (isBeginner() ? 'Play' : 'Join') : 'Watch'}</span></button>`;
+      ${r.mine ? '' : `<span class="wr-free">${r.free ? `${r.free} seat${r.free > 1 ? 's' : ''} free` : 'Full'}</span>`}<span class="wr-go">${r.mine ? 'Continue' : r.free && !(r.khul && mySkill() < 2) ? (isBeginner() ? 'Play' : 'Join') : 'Watch'}</span></button>`;
   box.innerHTML = (mine.length ? `<div class="wr-head">Your game</div>` + mine.map(item).join('') : '') + (open.length ? `<div class="wr-head">Open tables</div>` + open.map(item).join('') : '');
   box.querySelectorAll('.wroom').forEach(b => b.onclick = () => joinRoom(b.dataset.code, b.classList.contains('mine') || isBeginner() ? 'auto' : 'watch', b.classList.contains('mine') ? 'your game' : 'open tables')); // beginners sit straight away
 }
@@ -578,7 +579,7 @@ function createSheet(practice) {
   if (newbie) { homeJ = false; if (!createSheet.seen) homeL = 6; createSheet.seen = true; } // beginners start with Quick (6 hands)
   const lockTxt = `Play ${handsToGo('ch')} to unlock it`;
   const jTrain = mySkill() === 1; // Joker not learned yet: choosing it starts Joker training with bots
-  const khulOk = !newbie && !!(PROFILE && PROFILE.tester); // Khul beta: closed testers only (server checks too)
+  const khulOk = mySkill() >= 2; // Khul: experts only = Joker unlocked (manager, Dec 16 2026; server checks too)
   if (!khulOk) homeK = false;
   openModal('create', `<div class="eyebrow">${practice ? 'Practice with bots' : 'New table'}</div>
     <h2>${practice ? 'Set up a practice game' : 'Create a table'}</h2>
@@ -590,7 +591,7 @@ function createSheet(practice) {
     <div class="field"><span>Players</span><div class="seg" id="segN">
       <button data-n="4">4<small>1 deck</small></button><button data-n="6">6<small>78 cards</small></button><button data-n="8">8<small>2 decks</small></button></div></div>
     <div class="field"><span>Mode</span><div class="seg text" id="segJ"><button data-j="0">Classic</button><button data-j="1" class="${newbie ? 'locked' : ''}">${newbie ? '🔒 ' : ''}Joker mode</button></div>${newbie ? `<small class="lock-note">🔒 Joker: ${lockTxt}</small>` : jTrain ? `<small class="lock-note" id="jNote" ${homeJ ? '' : 'hidden'}>🃏 New to Joker mode? You'll play Joker training with bots first. Play ${handsToGo('jh')} and Joker is open for all your tables.</small>` : ''}</div>
-    ${khulOk ? `<div class="field"><span>Khul <small class="beta-tag">beta</small></span><div class="seg text" id="segK"><button data-k="0">Off</button><button data-k="1">On</button></div><small class="lock-note" id="kNote" ${homeK ? '' : 'hidden'}>4 players. Bidding opens at 8. The bid winner's partner opens their cards and the bid winner plays them.</small></div>` : ''}
+    ${khulOk ? `<div class="field"><span>Khul <small class="beta-tag">beta</small></span><div class="seg text" id="segK"><button data-k="0">Off</button><button data-k="1">On</button></div><small class="lock-note" id="kNote" ${homeK ? '' : 'hidden'}>4 players, experts only (Joker unlocked). Bidding opens at 8. The bid winner's partner opens their cards and the bid winner plays them.</small></div>` : ''}
     <div class="field"><span>Game length</span><div class="seg" id="segL">
       <button data-l="6">Quick<small>6 hands</small></button><button data-l="10">Normal<small>10 hands</small></button><button data-l="0">Full<small>no limit</small></button></div></div>
     ${practice && !newbie ? COACH_FIELD : ''}
