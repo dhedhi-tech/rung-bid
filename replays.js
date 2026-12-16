@@ -49,7 +49,7 @@ const games = new Map(); // recent games in memory (also the only copy without S
 function noteGame(gid, info) {
   if (!gid) return;
   let g = games.get(gid);
-  if (!g) { g = { id: gid, code: info.code, n: info.n, joker: !!info.joker, limit: info.limit, at: info.at, people: [], hands: [] }; games.set(gid, g); if (games.size > 500) games.delete(games.keys().next().value); }
+  if (!g) { g = { id: gid, code: info.code, n: info.n, joker: !!info.joker, khul: !!info.khul, limit: info.limit, at: info.at, people: [], hands: [] }; games.set(gid, g); if (games.size > 500) games.delete(games.keys().next().value); }
   for (const p of info.people) { // everyone who played any hand of this game (seat = their last seat)
     const old = g.people.find(x => x.pid === p.pid);
     if (old) Object.assign(old, p); else g.people.push(p);
@@ -76,7 +76,7 @@ async function myGames(pid, uid, max = 5) {
   list = list.map(g => games.get(g.id) || g).sort((a, b) => b.upd - a.upd).slice(0, max);
   return list.map(g => {
     const me = g.people.filter(p => p.pid === pid || (uid && p.uid === uid)).pop();
-    return { id: g.id, at: g.at, upd: g.upd, n: g.n, joker: g.joker, limit: g.limit, over: g.over, score: g.score, me: me ? me.seat : 0, seats: g.seats, hands: g.hands };
+    return { id: g.id, at: g.at, upd: g.upd, n: g.n, joker: g.joker, khul: !!g.khul, limit: g.limit, over: g.over, score: g.score, me: me ? me.seat : 0, seats: g.seats, hands: g.hands };
   });
 }
 

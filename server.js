@@ -256,7 +256,7 @@ function wireProgress(t) {
     if (!realGame()) return null;
     const id = RP.save(rec, t.code), r = rec.res;
     try {
-      RP.noteGame(t.gameId, { code: t.code, n: t.n, joker: t.joker, limit: t.limit, at: t.gameAt || Date.now(), score: r.score, over: r.over,
+      RP.noteGame(t.gameId, { code: t.code, n: t.n, joker: t.joker, khul: !!t.khul, limit: t.limit, at: t.gameAt || Date.now(), score: r.score, over: r.over,
         hand: { h: rec.handNo, id, v: r.v, trump: r.trump, bidder: rec.seats[r.bidSeat] ? rec.seats[r.bidSeat].name : '', bs: r.bidSeat, kind: r.kind, winner: r.winner, pts: r.pts },
         people: t.seats.map((s, i) => (!s.bot && s.pid ? { pid: s.pid, uid: t.idOf(s.pid) || null, name: s.name, seat: i } : null)).filter(Boolean),
         seats: rec.seats.map(s => ({ name: s.name, bot: s.bot })) });
@@ -363,7 +363,7 @@ io.on('connection', socket => {
     const via = String((opts && opts.via) || 'link').slice(0, 20);
     if (!(table && table === t)) leave('joined another table (' + via + ')');
     // A new player who left their first game: note where they went next (link, open tables list, code…)
-    if (firstBest.has(pid) && !(t.first && t.first.pid === pid)) S.firstGame(pid, { then_joined: `${t.n}p ${t.joker ? 'Joker' : 'Classic'} via ${via}, ${t.phase === 'game' ? 'game running' : 'before start'}, ${((k) => k + (k === 1 ? ' person' : ' people'))([...t.players.values()].filter(p => p.seat != null && !p.bot).length)} seated` });
+    if (firstBest.has(pid) && !(t.first && t.first.pid === pid)) S.firstGame(pid, { then_joined: `${t.n}p ${t.joker ? 'Joker' : 'Classic'}${t.khul ? ' Khul' : ''} via ${via}, ${t.phase === 'game' ? 'game running' : 'before start'}, ${((k) => k + (k === 1 ? ' person' : ' people'))([...t.players.values()].filter(p => p.seat != null && !p.bot).length)} seated` });
     if (t.first && t.first.pid === pid && !t.first.done && !t.first.t0) t.first.t0 = Date.now(); // back in their first game: clock runs again
     if (!(t.first && t.first.pid === pid)) S.firstSeen(pid, `joined a ${tName(t)} table via ${via}${t.phase === 'game' ? ', game running' : ''}`);
     table = t; socket.data.tableCode = t.code;
@@ -693,7 +693,7 @@ app.get('/admin/data', async (req, res) => {
       // Who is behind each waiting table (admin wanted to know why tables sit unstarted)
       const host = t.players.get(t.hostId), now = Date.now();
       (live.waitList = live.waitList || []).push({ host: host ? host.name : '?', hostOnline: !!(host && host.connected), inApp: !!(host && [...t.clients.values()].some(c => c.pid === t.hostId && c.socket.data.app)),
-        n: t.n, joker: t.joker, pub: t.pub, beginner: !!t.beginnerTable, seated: humans, online: [...t.players.values()].filter(p => p.connected).length,
+        n: t.n, joker: t.joker, khul: !!t.khul, pub: t.pub, beginner: !!t.beginnerTable, seated: humans, online: [...t.players.values()].filter(p => p.connected).length,
         ageMin: Math.round((now - (t.createdAt || now)) / 60000), idleMin: Math.round((now - t.lastActive) / 60000) });
     }
   }

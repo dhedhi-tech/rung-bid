@@ -134,7 +134,7 @@ async function findPlayer(q) {
       const res = g.over ? (mine > 0 ? 'Won by ' + mine : 'Lost by ' + (-mine)) : 'Not finished, ' + (mine > 0 ? 'ahead ' + mine : mine < 0 ? 'behind ' + (-mine) : 'level');
       const hands = (g.hands || []).map(h => { const won = h.winner === mt, tag = h.kind === 'sweep' ? '🧹 ' : h.kind === 'whitewash' ? '⚪ ' : '';
         return `<a class="rpl ${won ? 'w' : 'l'}" target="_blank" rel="noopener" href="/?rp=${encodeURIComponent(h.id)}&me=${g.me}">▶ H${h.h} ${tag}${esc(h.bidder)} ${h.v}${SY[h.trump] || ''} ${h.kind === 'broken' ? 'broken' : 'made'}</a>`; }).join('');
-      return `<div class="pg"><div><b>${esc(when)}</b> · ${g.n}p ${g.joker ? 'Joker' : 'Classic'} ${g.limit === 6 ? 'Quick' : g.limit === 10 ? 'Normal' : 'Full'} · ${res} · ${(g.hands || []).length} hands</div>
+      return `<div class="pg"><div><b>${esc(when)}</b> · ${g.n}p ${g.joker ? 'Joker' : 'Classic'}${g.khul ? ' Khul' : ''} ${g.limit === 6 ? 'Quick' : g.limit === 10 ? 'Normal' : 'Full'} · ${res} · ${(g.hands || []).length} hands</div>
         <div class="sub">Team: ${team(mt)} · Vs: ${team(1 - mt)}</div><div class="rpls">${hands}</div></div>`; }).join(''); };
   const one = p => `<div class="pc-one"><div><span class="pc-name">${esc(p.name || '?')}</span> ${p.guest ? '<small>Guest (not signed in)</small>' : '<small>✔ Google account</small>'}${p.app ? ' <span class="apptag">App</span>' : ''}</div>
     <div class="grid">
@@ -192,7 +192,7 @@ function show(j, warn) {
     <div class="tile live"><b>${num(L.inApp)}</b><span>using the app now</span></div>
   </div>
   ${(L.waitList || []).length ? `<h2>Tables waiting to start</h2><div class="tw"><table><tr><th>Host</th><th>Table</th><th>Made</th><th>Idle</th><th>Seated</th><th>Online</th></tr>${L.waitList.sort((a, b) => b.ageMin - a.ageMin).map(w =>
-    `<tr><td>${esc(w.host)}${w.hostOnline ? '' : ' <small>(offline)</small>'}${w.inApp ? ' <small>App</small>' : ''}</td><td>${w.n}p ${w.joker ? 'Joker' : 'Classic'}${w.pub ? ' · open' : ' · link'}${w.beginner ? ' · 🌱' : ''}</td><td>${w.ageMin} min ago</td><td>${w.idleMin} min</td><td>${w.seated}</td><td>${w.online}</td></tr>`).join('')}</table></div>` : ''}
+    `<tr><td>${esc(w.host)}${w.hostOnline ? '' : ' <small>(offline)</small>'}${w.inApp ? ' <small>App</small>' : ''}</td><td>${w.n}p ${w.joker ? 'Joker' : 'Classic'}${w.khul ? ' Khul' : ''}${w.pub ? ' · open' : ' · link'}${w.beginner ? ' · 🌱' : ''}</td><td>${w.ageMin} min ago</td><td>${w.idleMin} min</td><td>${w.seated}</td><td>${w.online}</td></tr>`).join('')}</table></div>` : ''}
   ${sourcesHTML(j.sources)}
   ${firstGamesHTML(j.first)}
   ${playHTML(j.play)}

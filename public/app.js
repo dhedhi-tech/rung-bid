@@ -228,7 +228,7 @@ function renderSeats() {
     const myPick = active && i !== 0 && S.ask && S.ask.open; // Khul: my turn to play the partner's open cards
     const theirPick = active && i === 0 && me0() && S.open && S.open.seat === 0 && S.bid; // Khul: my cards are open, the bid winner plays them
     // Watching: a Sit button right under each bot seat (manager, Nov 21 2026; was a list of names at the bottom)
-    const sit = !me0() && p.bot && !p.keep && !S.dup && !S.noSit && (S.phase === 'game' || S.phase === 'over') && (S.lockTeam == null || p.real % 2 === S.lockTeam) ? `<button class="sit-btn" data-take="${p.real}">Sit</button>` : '';
+    const sit = !me0() && p.bot && !S.dup && !S.noSit && (S.phase === 'game' || S.phase === 'over') && (S.lockTeam == null || p.real % 2 === S.lockTeam) ? `<button class="sit-btn" data-take="${p.real}">Sit</button>` : '';
     const tmr = active && deadlineAt ? `<span class="tmr" data-tmr><i></i></span>` : '';
     const talking = p.voice && !p.voice.muted && (talkers.has(p.voice.sid) || (i === 0 && me0() && V.talking));
     const bidding = active && (S.gphase === 'bid' || S.gphase === 'trump');
@@ -869,7 +869,7 @@ async function myGamesSheet() {
       const won = h.winner === mt, tag = h.kind === 'sweep' ? '🧹 ' : h.kind === 'whitewash' ? '⚪ ' : '';
       return `<button class="rp-btn mg-h ${won ? 'won' : 'lost'}" data-rp="${esc(h.id)}" data-me="${g.me}">▶ Hand ${h.h}<small>${tag}Bid ${h.v}${SYM[h.trump] || ''} · ${esc(h.bidder)}</small><small class="${won ? 'w' : 'l'}">${won ? '✓ Won' : '✗ Lost'} ${h.pts}</small></button>`;
     }).join('');
-    return `<div class="mg-game"><div class="mg-top"><span>${when(g.at)}</span><span>${g.n} players${g.joker ? ' · Joker' : ''}</span></div>
+    return `<div class="mg-game"><div class="mg-top"><span>${when(g.at)}</span><span>${g.n} players${g.joker ? ' · Joker' : ''}${g.khul ? ' · Khul' : ''}</span></div>
       <div class="mg-res">${res} · ${g.hands.length} hand${g.hands.length === 1 ? '' : 's'}</div>
       <div class="mg-teams"><span class="ta">Your team:</span> ${names(mt)}<br><span class="tb">Opponents:</span> ${names(1 - mt)}</div>
       <div class="rp-list">${hands}</div></div>`;

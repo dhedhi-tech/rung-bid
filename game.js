@@ -25,6 +25,7 @@ function turnRule(hands) {
   return st ? { ms: { play: st[1], bid: st[2], trump: st[2] }, miss: st[3] } : { ms: TURN_MS, miss: 2 };
 }
 const KHUL_MS = { play: 20000, bid: 30000, trump: 30000, go: 20000 }; // go: after a sweep, continue for all 13 or end // Khul: more thinking time (manager, Dec 14 2026: 26 cards to plan with)
+const KAKA_CHANCE = 0.5; // Kaka sits in about half the games (at closed testers' tables)
 const KHUL_EXPERTS = 'Khul is for expert players. Unlock Joker mode to play it.';
 const HIDE_AWAY_MS = 10000, AWAY_SWAP_MS = +process.env.RB_AWAY_SWAP_MS || 180000; // away after 10s out of the app; seat to the waiting list after 3 min away
 const HAND_END_MS = 9000 * SPEED;
@@ -142,7 +143,6 @@ class Table {
       if (other && other.connected) return 'Seat taken';
     }
     if (this.lockedOut(pid, seat)) return 'You can only sit with your own team until this game ends';
-    if (this.kakaKept(pid, seat)) return 'Kaka stays 😄 Please take another empty seat';
     if (p.seat != null && p.seat !== seat) {
       if (this.phase !== 'lobby') return 'You already have a seat';
       this.freeSeat(p.seat);
@@ -174,14 +174,9 @@ class Table {
   lockedTeam(pid) { if (!this.teamLock || this.phase !== 'game') return null; for (const k of this.lockKeys(pid)) if (this.teamLock.has(k)) return this.teamLock.get(k); return null; }
   lockedOut(pid, seat) { const t = this.lockedTeam(pid); return t != null && seat % 2 !== t; }
   // First free bot seat this person may take (own team only if locked)
-  freeSeatFor(pid) { if (this.noKhul(pid)) return -1; return this.seats.findIndex((s, i) => s.bot && !this.lockedOut(pid, i) && !this.kakaKept(pid, i)); }
+  freeSeatFor(pid) { if (this.noKhul(pid)) return -1; return this.seats.findIndex((s, i) => s.bot && !this.lockedOut(pid, i)); }
   // Khul is for experts (manager, Dec 16 2026): only players with Joker unlocked (skill 2) sit at a Khul table; others can watch
   noKhul(pid) { return !!(this.khul && this.skillOf && this.skillOf(pid) < 2); }
-  // Kaka's seat (Nov 30 2026, manager): nobody takes it while another bot seat they may sit on is free
-  kakaKept(pid, seat) {
-    const s = this.seats[seat]; if (!s || !s.bot || s.name !== 'Kaka') return false;
-    return this.seats.some((o, j) => j !== seat && o.bot && !this.lockedOut(pid, j));
-  }
   // Same person on a second phone or app (e.g. WhatsApp's browser): the seat they could take over
   sameNameSeat(pid) {
     const p = this.players.get(pid); if (!p || p.seat != null) return -1;
@@ -435,7 +430,7 @@ class Table {
         const s = this.seats[(i + base) % n];
         const pl = s.pid && this.players.get(s.pid);
         const vc = s.pid && !s.bot ? [...this.voice.entries()].find(([, x]) => x.pid === s.pid) : null;
-        return { name: s.name, bot: s.bot, human: !s.bot, mid: !s.bot && s.pid ? this.midOf(s.pid) : null, connected: !!(pl && pl.connected && !pl.away), host: s.pid === this.hostId, real: (i + base) % n, keep: this.kakaKept(pid, (i + base) % n),
+        return { name: s.name, bot: s.bot, human: !s.bot, mid: !s.bot && s.pid ? this.midOf(s.pid) : null, connected: !!(pl && pl.connected && !pl.away), host: s.pid === this.hostId, real: (i + base) % n,
           voice: vc ? { sid: vc[0], muted: vc[1].muted } : null, lvl: !s.bot && s.pid && this.levelOf ? this.levelOf(s.pid) : null, av: !s.bot && s.pid && this.avOf ? this.avOf(s.pid) : s.bot ? this.botAv(s.name) : null };
       }),
       lobbyNames: [...this.players.values()].filter(x => x.connected && x.seat == null).map(x => x.name),
@@ -756,9 +751,10 @@ class Table {
     return G.bid && G.bid.seat % 2 === seat % 2 ? 1 / 40 : 1 / 20;
   }
   testerHere() { return !!this.isTester && this.seats.some(s => !s.bot && s.pid && this.isTester(s.pid)); }
-  // At each game start: Kaka takes a bot seat when a closed tester is seated, and leaves when none is
+  // At each game start: Kaka may take a bot seat when a closed tester is seated (half the games, at random; manager Dec 16 2026:
+  // he was there every game and his seat couldn't be taken), and leaves when he doesn't come
   kakaSeat() {
-    const k = this.seats.findIndex(s => s.bot && s.name === 'Kaka'), on = this.testerHere() && !this.khul; // no Kaka at Khul tables (manager, Dec 14 2026)
+    const k = this.seats.findIndex(s => s.bot && s.name === 'Kaka'), on = this.testerHere() && !this.khul && Math.random() < KAKA_CHANCE; // no Kaka at Khul tables (manager, Dec 14 2026)
     if (on && k < 0) { const bots = this.seats.map((s, i) => s.bot ? i : -1).filter(i => i >= 0); if (bots.length) this.seats[bots[Math.floor(Math.random() * bots.length)]].name = 'Kaka'; }
     if (!on && k >= 0) { this.seats[k].name = ''; this.seats[k].name = this.botName(k); }
   }
