@@ -240,11 +240,15 @@ function firstStep(pid, rank, hands, patch) {
   S.firstGame(pid, { ...patch, left_early: false, left_how: null });
 }
 // Closed testers = Google accounts made before Play production (Nov 14 2026): Kaka, bot table talk, Khul beta
+// Auto-play (Dec 18 2026): phones that turned it off (sent on connect and when switched)
+const autoOffPids = new Set();
+function setAutoOff(pid, off) { if (off) { autoOffPids.add(pid); if (autoOffPids.size > 50000) autoOffPids.delete(autoOffPids.values().next().value); } else autoOffPids.delete(pid); }
 const isTester = p => { const a = pidAuth.get(p); return !!(a && A.isTester(a.profile)); };
 function wireProgress(t) {
   t.isBeginner = isBeginner;
   t.skillOf = skillOf; // Khul tables: experts only (game.js noKhul)
   t.handsOf = handsOf; // turn timer and away rule ease off as hands go up (game.js turnRule)
+  t.autoOff = p => autoOffPids.has(p); // auto-play turned off by this player (Dec 18 2026)
   const realGame = () => t.seats.some(s => !s.bot && s.pid && !S.isTest(s.pid)); // tables with only Google test phones aren't logged
   t.onGameStart = () => { if (realGame()) S.logGame({ kind: 'start', ...tableInfo(t) }); };
   t.levelOf = p => { const pr = profOf(p); return pr ? A.levelOf(pr.xp) : null; };
@@ -303,6 +307,8 @@ io.on('connection', socket => {
   S.playerSeen(pid, false, name);
   socket.data.app = !!(socket.handshake.auth && socket.handshake.auth.app); // opened in the Android app
   { const k = +(socket.handshake.auth && socket.handshake.auth.skill); if (k >= 0 && k <= 2) guestSkill.set(pid, Math.max(guestSkill.get(pid) || 0, k)); }
+  if (socket.handshake.auth && 'autoOff' in socket.handshake.auth) setAutoOff(pid, !!socket.handshake.auth.autoOff);
+  socket.on('autoPlay', (on, cb) => { setAutoOff(pid, !on); reply(cb, null, {}); });
   // The phone moved up (guest progress, or merging a guest's progress into a new sign-in)
   socket.on('skill', (k, cb) => {
     k = +k; if (!(k >= 0 && k <= 2)) return reply(cb, 'bad');

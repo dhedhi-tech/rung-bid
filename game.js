@@ -25,6 +25,12 @@ function turnRule(hands) {
   return st ? { ms: { play: st[1], bid: st[2], trump: st[2] }, miss: st[3] } : { ms: TURN_MS, miss: 2 };
 }
 const KHUL_MS = { play: 20000, bid: 30000, trump: 30000, go: 20000 }; // go: after a sweep, continue for all 13 or end // Khul: more thinking time (manager, Dec 14 2026: 26 cards to plan with)
+// Auto-play (manager, Dec 18 2026): Classic games only. When a real player must follow suit but none of their cards in
+// that suit can beat the card winning the trick, the game plays their lowest one after a 1-2s pause (looks like a normal
+// play, so it gives nothing away). They can still tap another card in that time. Each player can turn it off (profile
+// sheet). Khul Classic too (manager, same day): the bid winner doesn't have to tap the open hand's obvious card.
+// TO REVERSE: set AUTO_PLAY to false and deploy.
+const AUTO_PLAY = true;
 const KAKA_CHANCE = 0.5; // Kaka sits in about half the games (at closed testers' tables)
 const KHUL_EXPERTS = 'Khul is for expert players. Unlock Joker mode to play it.';
 const HIDE_AWAY_MS = 10000, AWAY_SWAP_MS = +process.env.RB_AWAY_SWAP_MS || 180000; // away after 10s out of the app; seat to the waiting list after 3 min away
@@ -523,9 +529,12 @@ class Table {
     const ms = this.khul ? Math.max(rule.ms[kind] || 0, KHUL_MS[kind] || 0) : rule.ms[kind];
     G.deadline = guided ? 0 : Date.now() + ms; // guided practice: no turn timer
     if (guided) { try { askView = { ...askView, hint: this.coachHint(seat, kind) }; } catch (e) { console.error('coach', e); } }
+    const auto = kind === 'play' ? this.autoPick(seat, cs) : null; // can't win: play the lowest card for them (only they see it)
+    if (auto) askView = { ...askView, auto: auto.id };
     return new Promise((resolve, reject) => {
       let done = false;
-      const finish = val => { if (done) return; done = true; clearTimeout(timer); clearTimeout(slowT); this.pending = null; G.deadline = 0; if (!this.alive) reject(new Abort()); else resolve(val); };
+      const finish = val => { if (done) return; done = true; clearTimeout(timer); clearTimeout(slowT); clearTimeout(autoT); this.pending = null; G.deadline = 0; if (!this.alive) reject(new Abort()); else resolve(val); };
+      const autoT = auto ? setTimeout(() => finish(auto.id), (1000 + Math.random() * 1000) * SPEED) : null; // the normal timer still shows to everyone
       const pl = this.players.get(this.seats[cs].pid);
       const hands = this.handsOf ? this.handsOf(this.seats[cs].pid) : 99;
       const slowT = kind === 'play' && hands >= 30 ? setTimeout(() => { if (!done) this.talkSlow(cs); }, ms * 0.6) : null; // never nag new players
@@ -605,6 +614,17 @@ class Table {
     let best = null; for (const t of G.trick) { if (t.seat % 2 !== team || isJ(t.card)) continue; if (!best || key(t.card) >= key(best.card)) best = t; }
     // The joker thrower gets the trick (unless the joker flipped it away from their own team)
     return { team, lead: jt.seat, show: jt, credit: jt.seat % 2 === team ? jt.seat : (best || jt).seat, flipped: true };
+  }
+  // Auto-play pick: the lowest card of the led suit when none of them can win the trick (null = the player decides)
+  autoPick(seat, cs) {
+    const G = this.G;
+    if (!AUTO_PLAY || G.joker || !G.trick.length || this.guidedOn()) return null; // Classic only (Khul too: also the open hand); not the coached game
+    if (this.autoOff && this.autoOff(this.seats[cs].pid)) return null; // the player turned it off
+    const mine = G.players[seat].hand.filter(c => c.s === G.leadSuit);
+    if (!mine.length) return null; // no card of that suit: cut or throw is a real choice
+    const cur = this.currentWinner();
+    if (mine.some(c => this.beats(c, cur.card))) return null; // could still win it
+    return mine.reduce((a, c) => (c.r < a.r ? c : a));
   }
   legalCards(hand) {
     const G = this.G;

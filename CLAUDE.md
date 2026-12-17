@@ -140,6 +140,13 @@ Welcome screen, tutorial, practice with bots, table links (WhatsApp), Open table
 - Joker mode: a small box on the table shows one lit joker card (gold glow + lamp) per joker in the deck: 4p 1, 6p/8p 2. When a joker is played (or given away stuck at the end), one light goes off (flicker, card goes grey); all light up again each new hand. Server view `jokers {total, used}` (used = jokers in `G.played` + `G.stuckJ`); replays compute the same (`G.jUsed`).
 - Client `renderJokers`/`placeJokers` (app.js), `#jLights` (z-index 0, under seats and cards). Manager asked (same day) to put them in the middle of the table just above the trick score (`#tscore`), also shown during bidding; smaller sizes (`small`, `tiny` = card and lamp side by side) when the played-card spots around the middle would touch them (6p/8p on small phones). First version sat at the table's bottom-left corner.
 
+## Auto-play when you can't win (manager, Dec 18 2026)
+- Classic games and Khul Classic (not Joker): when a real player must follow suit and none of their cards in that suit can beat the card winning the trick, `autoPick` (game.js) picks their lowest one; `askNow` plays it after a random 1-2s (`autoT`) while everyone else sees the normal turn timer, so it gives nothing away. The player can still tap another card in that time. Off in the coached game (`guidedOn`). Khul: also the open hand, so the bid winner doesn't tap its obvious card.
+- Only the player sees it: `ask.auto` = card id; app shows the card raised to the front with an "Auto" tag (`.hand .card.auto`), Khul open box 'Auto · plays by itself' (`.oh-c.auto`); no turn sound/vibration for an auto turn.
+- Per-player switch in the profile sheet ("Auto-play", on by default; `rb-auto` = 'off'; sent as `auth.autoOff` and socket `autoPlay`; server `autoOffPids`, `t.autoOff`).
+- TO REVERSE for everyone: set `AUTO_PLAY = false` in game.js and deploy (the switch stays but does nothing).
+- Sim: ~30% of a real player's card turns are automatic (4/6/8p, Khul incl. the open hand), Joker none, switch off none, overriding works.
+
 ## Table look (deployed Nov 13 2026)
 - Default green felt brighter (#1f7a4d) + faint chatai pattern on every felt (`.felt::before`). Played cards bigger: `sizeCards` sets `--tw` (base x 1.15 for 4p, 1.05 for 6p, 0.95 for 8p); the CSS `--tw` is only a fallback.
 - Status line under the table (`.status`: main text, log, team tricks strip) is hidden. A turn bubble sits above the active seat (`.turn-bub`: "Your turn" orange, "Playing…"/"Bidding…" white).

@@ -280,7 +280,8 @@ function renderHand() {
   el.classList.toggle('playing', !!legal);
   el.innerHTML = hand.map((c, i) => {
     const isNew = newIds && newIds.has(c.id);
-    const cls = [legal && legal.has(c.id) ? 'legal' : '', selected === c.id ? 'sel' : '', isNew ? 'in' : ''].join(' ');
+    const auto = legal && S.ask.auto === c.id && selected == null; // auto-play: this card goes by itself (only I see it)
+    const cls = [legal && legal.has(c.id) ? 'legal' : '', selected === c.id ? 'sel' : '', auto ? 'auto' : '', isNew ? 'in' : ''].join(' ');
     return cardHTML(c, cls).replace('class="card', 'style="' + fan(i) + 'left:' + (start + i * step) + 'px;animation-delay:' + (isNew ? (slowDeal() ? newIds.get(c.id) * 300 : i * 25) : 0) + 'ms;z-index:' + i + '" class="card');
   }).join('') + openTag();
   newIds = null;
@@ -288,7 +289,7 @@ function renderHand() {
 // Khul: a line over the bottom cards when they are the partner's open cards, or when my own cards are open
 function openTag() {
   if (!S.open) return '';
-  if (S.ask && S.ask.open) return `<div class="open-tag pick">Your pick: tap ${esc(nm(S.open.seat))}'s cards at the top</div>`;
+  if (S.ask && S.ask.open) return S.ask.auto != null && selected == null ? `<div class="open-tag">Auto: ${esc(nm(S.open.seat))}'s lowest card plays by itself</div>` : `<div class="open-tag pick">Your pick: tap ${esc(nm(S.open.seat))}'s cards at the top</div>`;
   if (S.open.seat === 0 && me0()) return `<div class="open-tag">Your cards are open · ${esc(nm(S.bid.seat))} plays them</div>`;
   return '';
 }
@@ -301,11 +302,12 @@ function renderOpen() {
   for (const c of hand) { const k = isJ(c) ? 'J' : c.s; let r = rows.find(x => x.k === k); if (!r) rows.push(r = { k, cards: [] }); r.cards.push(c); }
   // My pick (bid winner): the box gets bigger and its cards can be tapped (twice on phones, like the hand)
   const pick = !!(S.ask && S.ask.open), legal = pick ? new Set(S.ask.legal) : null;
-  const one = c => { const cls = ['oh-c', legal ? (legal.has(c.id) ? 'legal' : 'dim') : '', selected === c.id ? 'sel' : ''].join(' ');
+  const auto = pick && S.ask.auto != null && selected == null; // auto-play: the open hand's obvious card goes by itself
+  const one = c => { const cls = ['oh-c', legal ? (legal.has(c.id) ? 'legal' : 'dim') : '', selected === c.id ? 'sel' : '', auto && S.ask.auto === c.id ? 'auto' : ''].join(' ');
     const face = isJ(c) ? '🃏' : RL(c.r);
     return pick ? `<button class="${cls}" data-id="${c.id}">${face}</button>` : `<span class="${cls}">${face}</span>`; };
   el.classList.toggle('pick', pick);
-  el.innerHTML = `<div class="oh-head">${pick ? 'Your pick · tap to play' : 'Open'}</div>` + rows.map(r => r.k === 'J' ? `<div class="oh-row">${r.cards.map(one).join('')}</div>`
+  el.innerHTML = `<div class="oh-head">${auto ? 'Auto · plays by itself' : pick ? 'Your pick · tap to play' : 'Open'}</div>` + rows.map(r => r.k === 'J' ? `<div class="oh-row">${r.cards.map(one).join('')}</div>`
     : `<div class="oh-row"><b class="oh-s ${RED(r.k) ? 'red' : ''}">${SYM[r.k]}</b>${r.cards.map(one).join('')}</div>`).join('');
   el.hidden = false;
   // Place it beside the seat: right of a top seat, under a side seat; kept inside the table
@@ -431,7 +433,7 @@ function bidHistoryHTML() {
 function renderAsk() {
   const a = S.ask;
   const key = a ? a.kind + ':' + (S.round || 0) + ':' + (S.hist ? S.hist.length : 0) + ':' + (S.trick ? S.trick.length : 0) : '';
-  if (key && key !== lastAskKey) { sfx('turn'); if (!document.hidden && navigator.vibrate) try { navigator.vibrate(150); } catch (e) {} }
+  if (key && key !== lastAskKey && !a.auto) { sfx('turn'); if (!document.hidden && navigator.vibrate) try { navigator.vibrate(150); } catch (e) {} }
   lastAskKey = key;
   if (!a || a.kind === 'play') { hidePanel(); return; }
   const timer = `<div class="ptimer" data-tmr><i></i></div>`;
@@ -1053,6 +1055,7 @@ function profileSheet() {
       <div><span>Hands played</span><b>${P.hands}</b></div><div><span>Bids made</span><b>${P.bidsMade} / ${P.bidsTotal}</b></div>
       <div><span>Sweeps & whitewashes</span><b>${P.sweeps}</b></div><div><span>Total XP</span><b>${P.xp}</b></div>
     </div>
+    <button class="set-row ${store.get('rb-auto') === 'off' ? '' : 'on'}" id="autoSw"><span><b>Auto-play</b><small>When you can't win the trick, your lowest card plays by itself (not in Joker games)</small></span><span class="sw"><i></i></span></button>
     <div class="eyebrow">Table themes</div>
     <div class="store" id="storeList">${store_}</div>
     <p class="hint">Earn XP every hand and coins for every game. Bigger wins earn more.</p>
@@ -1062,6 +1065,7 @@ function profileSheet() {
     ${guest ? '' : `<button class="linkbtn" id="signOutBtn">Sign out</button>
     <button class="linkbtn del-acc" id="delAccBtn">Delete my account</button>`}`);
   $('profClose').onclick = closeModal;
+  $('autoSw').onclick = e => { const on = e.currentTarget.classList.toggle('on'); store.set('rb-auto', on ? 'on' : 'off'); sock.auth.autoOff = on ? 0 : 1; if (sock.connected) sock.emit('autoPlay', on); };
   if ($('signOutBtn')) $('signOutBtn').onclick = signOut;
   if ($('delAccBtn')) $('delAccBtn').onclick = deleteAccountSheet;
   if ($('gpSign')) $('gpSign').onclick = signIn;
@@ -1609,7 +1613,7 @@ $('hand').addEventListener('click', e => {
   if (store.get('rb-skill') == null) store.set('rb-skill', String(old || +(store.get('rb-games-done') || 0) >= 5 ? 2 : 0));
   else if (old && !store.get('rb-skill-v2') && +store.get('rb-skill') < 2) store.set('rb-skill', '2');
   store.set('rb-skill-v2', '1'); }
-const sock = io({ auth: { pid, name: myName || 'Player', app: NATIVE_APP ? 1 : 0, skill: +store.get('rb-skill') || 0 }, autoConnect: false });
+const sock = io({ auth: { pid, name: myName || 'Player', app: NATIVE_APP ? 1 : 0, skill: +store.get('rb-skill') || 0, autoOff: store.get('rb-auto') === 'off' ? 1 : 0 }, autoConnect: false });
 sockReady.forEach(f => f());
 
 /* In-app browsers (WhatsApp, Facebook, Instagram) often block the microphone and speech typing */
