@@ -138,7 +138,7 @@ Welcome screen, tutorial, practice with bots, table links (WhatsApp), Open table
 
 ## Joker lights (manager, Dec 17 2026)
 - Joker mode: a small box on the table shows one lit joker card (gold glow + lamp) per joker in the deck: 4p 1, 6p/8p 2. When a joker is played (or given away stuck at the end), one light goes off (flicker, card goes grey); all light up again each new hand. Server view `jokers {total, used}` (used = jokers in `G.played` + `G.stuckJ`); replays compute the same (`G.jUsed`).
-- Client `renderJokers`/`placeJokers` (app.js), `#jLights` (z-index 0, under seats and cards). Placement is worked out once per screen size: first free spot along the bottom from the left corner, then up the left edge, then the right edge, clear of seats (+ room for badges), Invite/Tutorial and played-card spots; smaller sizes (`small`, `tiny`, `tiny col`) on tight screens (8p on 360x640 ends up tiny at the right edge).
+- Client `renderJokers`/`placeJokers` (app.js), `#jLights` (z-index 0, under seats and cards). Manager asked (same day) to put them in the middle of the table just above the trick score (`#tscore`), also shown during bidding; smaller sizes (`small`, `tiny` = card and lamp side by side) when the played-card spots around the middle would touch them (6p/8p on small phones). First version sat at the table's bottom-left corner.
 
 ## Table look (deployed Nov 13 2026)
 - Default green felt brighter (#1f7a4d) + faint chatai pattern on every felt (`.felt::before`). Played cards bigger: `sizeCards` sets `--tw` (base x 1.15 for 4p, 1.05 for 6p, 0.95 for 8p); the CSS `--tw` is only a fallback.

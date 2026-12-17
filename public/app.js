@@ -331,35 +331,24 @@ function renderJokers() {
   prevJUsed = J.used;
   placeJokers(el);
 }
-// Put the joker lights on a free spot at the table's edge (bottom-left first), clear of seats, buttons and played-card spots.
-// Worked out once per screen size / table, so they never jump around during the game; smaller jokers on tight screens.
+// The joker lights sit in the middle of the table, just above the trick score (manager, Dec 17 2026).
+// Smaller jokers when the played cards around the middle would touch them. Worked out once per screen size.
 let jKey = '';
 function placeJokers(el) {
   const T = $('table'), W = T.clientWidth, H = T.clientHeight;
-  const key = [W, H, S.n, el.children.length, $('tblInvite').hidden, $('coachBtn').hidden].join(':');
+  const key = [W, H, S.n, el.children.length].join(':');
   if (key === jKey) return;
   jKey = key;
-  const tr = T.getBoundingClientRect(), rel = r => ({ l: r.left - tr.left, t: r.top - tr.top, r: r.right - tr.left, b: r.bottom - tr.top });
-  const seat = [], badge = [], cards = [];
-  const seats = $('seats'); seats.classList.add('jmeasure'); // measure seats at normal size (the bidder's seat is enlarged)
-  seats.querySelectorAll('.seat, .seat *:not(.spot-light)').forEach(x => { const r = x.getBoundingClientRect(); if (r.width) seat.push(rel(r)); }); // not the bid winner's soft glow
-  seats.querySelectorAll('.c-face').forEach(x => { const r = rel(x.getBoundingClientRect()); badge.push({ l: r.l - 12, t: r.t - 8, r: r.r + 22, b: r.b + 6 }); }); // room for badges that come later (bid, won, dealer)
-  seats.classList.remove('jmeasure');
-  for (const id of ['tblInvite', 'coachBtn']) { const r = $(id).getBoundingClientRect(); if (!$(id).hidden && r.width) seat.push(rel(r)); }
-  const cw = parseFloat(getComputedStyle(T).getPropertyValue('--tw')) || 52;
+  const cw = parseFloat(getComputedStyle(T).getPropertyValue('--tw')) || 52, cards = [];
   for (let i = 0; i < S.n; i++) { const p = trickPos(i), x = p.x / 100 * W, y = p.y / 100 * H; cards.push({ l: x - cw / 2, t: y - cw * 0.7, r: x + cw / 2, b: y + cw * 0.7 }); }
-  const m = 4, spot = busy => {
-    const bw = el.offsetWidth, bh = el.offsetHeight, bot = H - bh - 2;
-    const free = (x, y) => x >= 0 && y >= 0 && x + bw <= W && busy.every(r => x + bw + m <= r.l || x - m >= r.r || y + bh + m <= r.t || y - m >= r.b);
-    for (let x = 2; x <= W / 2 - bw / 2; x += 4) if (free(x, bot)) return { x, y: bot }; // along the bottom, from the left corner
-    for (const x of [2, W - bw - 2]) for (let y = bot; y >= 0; y -= 4) if (free(x, y)) return { x, y }; // up the left edge, then the right
-    return null;
-  };
-  // Tight screens: smaller jokers first; then less room kept for badges; last, a played card may pass over them
-  const tries = [[seat.concat(badge, cards), ['', 'small', 'tiny', 'tiny col']], [seat.concat(cards), ['tiny', 'tiny col']], [seat, ['tiny', 'tiny col']]];
+  const above = H / 2 - 23 - 6; // the trick score is ~46px tall, centred on the table
   let p = null;
-  for (const [busy, sizes] of tries) { for (const size of sizes) { el.classList.remove('small', 'tiny', 'col'); if (size) el.classList.add(...size.split(' ')); if ((p = spot(busy))) break; } if (p) break; }
-  if (!p) { el.classList.remove('col'); p = { x: 2, y: H - el.offsetHeight - 2 }; } // nothing free: smallest, bottom-left (seats draw over it)
+  for (const size of ['', 'small', 'tiny']) {
+    el.classList.remove('small', 'tiny'); if (size) el.classList.add(size);
+    const bw = el.offsetWidth, bh = el.offsetHeight, x = W / 2 - bw / 2, y = Math.max(2, above - bh);
+    p = { x, y };
+    if (cards.every(r => x + bw <= r.l || x >= r.r || y + bh <= r.t || y >= r.b)) break; // clear of the played cards
+  }
   el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
 }
 let prevTW = null;
