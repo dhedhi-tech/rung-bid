@@ -53,7 +53,7 @@
   function build() {
     const n = R.n;
     const G = { round: 0, gphase: 'deal', active: -1, bid: null, trump: null, leadSuit: null, acts: {}, hist: [], roundTrump: {},
-      trick: [], hands: Array.from({ length: n }, () => []), tricks: Array(n).fill(0), tricksWon: [0, 0], score: R.score || 0, trickNo: 0, result: null, dummy: null };
+      trick: [], hands: Array.from({ length: n }, () => []), tricks: Array(n).fill(0), tricksWon: [0, 0], score: R.score || 0, trickNo: 0, result: null, dummy: null, jUsed: 0 };
     frames = [];
     const snap = (ms, fx = [], extra = {}) => frames.push({ G: JSON.parse(JSON.stringify(G)), ms, fx, ...extra });
     snap(400); // empty table before the deal
@@ -101,7 +101,7 @@
         snap(mine ? 1100 : 550, [], mine ? { ask: { kind: 'play', legal: legal(hand, G.leadSuit).map(c => c.id), ...(open ? { open: true } : {}) }, sel: card.id } : {});
         hand.splice(hand.indexOf(card), 1);
         if (!G.trick.length) G.leadSuit = card.s;
-        G.trick.push({ seat: e.s, card }); G.active = -1;
+        G.trick.push({ seat: e.s, card }); G.active = -1; if (card.s === 'J') G.jUsed++; // joker light goes off
         let fx;
         if (card.s === 'J') fx = { type: 'joker', seat: e.s, second: G.trick.filter(t => t.card.s === 'J').length === 2 };
         else { const cut = G.trick.length > 1 && card.s === G.trump && G.leadSuit !== G.trump; fx = { type: 'card', seat: e.s, cut, over: cut && G.trick.slice(0, -1).some(t => t.card.s === G.trump), s: card.s }; }
@@ -113,7 +113,7 @@
         G.trick = []; G.leadSuit = null; G.trickNo++;
         snap(450);
       } else if (e.t === 'x') {
-        G.tricksWon[e.team] += e.left;
+        G.tricksWon[e.team] += e.left; G.jUsed += e.left;
         snap(2300, [{ type: 'stuck', seat: e.s, left: e.left, team: e.team }]);
       } else if (e.t === 'e') snap(250, [{ type: 'react', seat: e.s, emo: e.e }]);
       else if (e.t === 'k') snap(250, [{ type: 'sticker', seat: e.s, id: e.id }]);
@@ -147,6 +147,7 @@
       tricks: Array.from({ length: n }, (_, i) => G.tricks[(i + b) % n]),
       hand: me >= 0 ? G.hands[me] : [], main: '', log: [], deadline: 0, over: null,
       open: G.dummy != null ? { seat: rot(G.dummy), hand: G.hands[G.dummy] } : null,
+      jokers: R.joker ? { total: n === 4 ? 1 : 2, used: G.jUsed || 0 } : null,
     };
     if (f.ask) v.ask = f.ask;
     return v;

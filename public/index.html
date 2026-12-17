@@ -79,6 +79,21 @@ button:focus-visible{outline:2px solid var(--team-a);outline-offset:2px}
 /* Table */
 .table{position:relative;min-height:0}
 .tbl-invite{position:absolute;top:2px;left:0;z-index:3;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}
+/* Joker lights (Dec 17 2026): one lit joker per joker in the deck (4p: 1, 6p/8p: 2); a played joker's light goes off and the card dims */
+.jlights{position:absolute;left:2px;top:0;z-index:0;display:flex;gap:7px;align-items:flex-end;padding:6px 8px 5px;background:var(--panel);border:1px solid var(--line);border-radius:12px;pointer-events:none;--jw:clamp(26px,calc(var(--tw) * .52),38px)}
+.jlights.small{--jw:20px;gap:5px;padding:4px 6px 4px}.jlights.small .lamp{width:8px;height:8px}
+.jlights.tiny{--jw:16px;gap:7px;padding:3px 6px;align-items:center}.jlights.tiny .jl{flex-direction:row;gap:4px}.jlights.tiny .lamp{width:7px;height:7px}
+.jlights.col{flex-direction:column;align-items:flex-start;gap:6px}
+#seats.jmeasure .seat.bidding{transform:translate(-50%,-50%)!important;transition:none!important}
+.jl{display:flex;flex-direction:column;align-items:center;gap:5px}
+.jl .jc{width:var(--jw);height:calc(var(--jw) * 1.4);border-radius:3px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #ffd166,0 0 10px 3px rgba(255,209,102,.7);transition:filter .5s,opacity .5s,box-shadow .5s}
+.jl .jc svg{display:block;width:100%;height:100%}
+.jl .lamp{width:10px;height:10px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fffbe6,#ffd166 55%,#f5a623);box-shadow:0 0 6px 2px rgba(255,209,102,.9),0 0 14px 5px rgba(255,209,102,.45);animation:jlGlow 1.6s ease-in-out infinite alternate;transition:background .4s,box-shadow .4s}
+@keyframes jlGlow{from{box-shadow:0 0 5px 1px rgba(255,209,102,.8),0 0 10px 3px rgba(255,209,102,.3)}to{box-shadow:0 0 7px 3px rgba(255,209,102,1),0 0 18px 7px rgba(255,209,102,.55)}}
+.jl.off .jc{filter:grayscale(1) brightness(.5);opacity:.45;box-shadow:0 0 0 1px rgba(255,255,255,.12)}
+.jl.off .lamp{background:#2c3338;box-shadow:inset 0 1px 2px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.08);animation:none}
+.jl.flick .lamp,.jl.flick .jc{animation:jlFlick .8s steps(1,end)}
+@keyframes jlFlick{0%,30%,60%{opacity:1}15%,45%,75%,100%{opacity:.25}}
 .felt{position:absolute;inset:7% 5%;border-radius:50%;
   background:radial-gradient(ellipse at 50% 40%, var(--felt) 0%, var(--felt-dark) 100%);
   box-shadow:0 0 0 10px var(--rim),0 0 0 12px var(--rim-light),0 18px 40px rgba(0,0,0,.55), inset 0 0 60px rgba(0,0,0,.45)}
@@ -731,6 +746,7 @@ body.asking-leave #coach,body.asking-leave #coachArrow,body.asking-leave #coachD
   <main class="table" id="table">
     <div class="felt"></div>
     <div class="watermark" id="watermark"></div>
+    <div class="jlights" id="jLights" hidden></div>
     <div class="tscore" id="tscore" hidden></div>
     <div id="trick"></div>
     <div id="seats"></div>

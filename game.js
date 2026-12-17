@@ -460,6 +460,7 @@ class Table {
       deadline: G.deadline ? Math.max(0, G.deadline - Date.now()) : 0,
       over: G.over || null,
       open: G.dummy != null ? { seat: rot(G.dummy), hand: G.players[G.dummy].hand } : null, // Khul: the partner's open cards
+      jokers: G.joker ? { total: G.n === 4 ? 1 : 2, used: G.played.filter(isJ).length + (G.stuckJ || 0) } : null, // Joker lights on the table (Dec 17 2026)
     });
     if (this.pending && me >= 0 && this.ctrl(this.pending.seat) === me) v.ask = this.pending.seat === me ? this.pending.askView : { ...this.pending.askView, open: true };
     if (G.result) v.result = this.resultView(G.result, me, base);
@@ -1295,7 +1296,7 @@ class Table {
       const lh = G.players[leader].hand;
       if (lh.length && lh.every(isJ)) {
         const ot = 1 - leader % 2, left = lh.length;
-        G.tricksWon[ot] += left;
+        G.tricksWon[ot] += left; G.stuckJ = left; // stuck jokers are gone too: their lights go off
         this.log(`{v${leader}:are:is} stuck with ${left === 1 ? 'a joker' : left + ' jokers'}`);
         G.main = `{n${leader}} can't lead a joker. {t${ot}} take ${left} trick${left > 1 ? 's' : ''}`;
         this.rec({ t: 'x', s: leader, left, team: ot });
@@ -1446,7 +1447,7 @@ class Table {
   async playHand() {
     const G = this.G;
     Object.assign(G, {
-      voids: Array.from({ length: G.n }, () => new Set()), returnTo: Array(G.n).fill(null), hist: [], roundTrump: {}, supportSeat: -1, played: [],
+      voids: Array.from({ length: G.n }, () => new Set()), returnTo: Array(G.n).fill(null), hist: [], roundTrump: {}, supportSeat: -1, played: [], stuckJ: 0,
       bid: null, trump: null, acts: {}, trick: [], leadSuit: null, tricksWon: [0, 0], round: 0, phase: 'deal', active: -1, log: [], result: null,
       dummy: null, lock: null, go: null, // Khul: open hand seat, the locked sweep, and the bid winner's choice to go for all 13
     });
