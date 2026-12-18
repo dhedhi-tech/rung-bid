@@ -1062,7 +1062,7 @@ function profileSheet() {
       <div><span>Hands played</span><b>${P.hands}</b></div><div><span>Bids made</span><b>${P.bidsMade} / ${P.bidsTotal}</b></div>
       <div><span>Sweeps & whitewashes</span><b>${P.sweeps}</b></div><div><span>Total XP</span><b>${P.xp}</b></div>
     </div>
-    <button class="set-row ${store.get('rb-auto') === 'off' ? '' : 'on'}" id="autoSw"><span><b>Auto-play</b><small>When you can't win the trick, your lowest card plays by itself (not in Joker games)</small></span><span class="sw"><i></i></span></button>
+    <button class="set-row ${store.get('rb-auto') === 'off' ? '' : 'on'}" id="autoSw"><span><b>Auto-play</b><small>When you can't win the trick, your lowest card plays by itself (Joker games: once all jokers are out)</small></span><span class="sw"><i></i></span></button>
     <div class="eyebrow">Table themes</div>
     <div class="store" id="storeList">${store_}</div>
     <p class="hint">Earn XP every hand and coins for every game. Bigger wins earn more.</p>
