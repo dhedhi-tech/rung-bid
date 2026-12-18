@@ -2085,7 +2085,10 @@ function appBack() {
 if (NATIVE_APP) { const A = capPlugin('App'); if (A) A.addListener('backButton', appBack); }
 // Push notifications (app with the PushNotifications plugin; needs Firebase in the app build).
 // Asked once, after the first finished game, never on first open. Tapping a notification opens its link (table invite).
-function pushPlugin() { return NATIVE_APP ? capPlugin('PushNotifications') : null; }
+function pushPlugin() {
+  const C = window.Capacitor; if (!NATIVE_APP || (C && C.isPluginAvailable && !C.isPluginAvailable('PushNotifications'))) return null; // older apps don't have it
+  return capPlugin('PushNotifications');
+}
 function pushInit() {
   const P = pushPlugin(); if (!P) return;
   P.addListener('registration', t => { if (t && t.value) { PUSH_TOKEN = t.value; if (sock.connected) sock.emit('pushToken', t.value); } });

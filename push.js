@@ -71,13 +71,13 @@ async function reachable(uids) {
 }
 
 // ---- friend invite to someone whose app is closed ----
-async function invite(uids, from, code, n, joker) {
+async function invite(uids, from, code, n, joker, khul) {
   if (!enabled() || !uids.length) return 0;
   let rows = [];
   try { rows = (await S.sb(`/rest/v1/push_tokens?select=pid,token&uid=in.(${uids.map(encodeURIComponent).join(',')})`)).data || []; } catch (e) { quiet(e); return 0; }
   let sent = 0;
   for (const r of rows) {
-    const res = await sendOne(r.token, { title: `🃏 ${from} invited you to play`, body: `${n} players${joker ? ', Joker' : ''}. Tap to join the table.`, url: 'https://www.pattaparty.com/?t=' + code });
+    const res = await sendOne(r.token, { title: `🃏 ${from} invited you to play`, body: `${n} players${khul ? ', Khul' : ''}${joker ? ', Joker' : ''}. Tap to join the table.`, url: 'https://www.pattaparty.com/?t=' + code });
     if (res === 'ok') sent++; else if (res === 'gone') drop(r.pid);
   }
   return sent;

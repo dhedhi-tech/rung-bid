@@ -587,7 +587,7 @@ io.on('connection', socket => {
       for (const id of targets) emitTo(id, 'invite', { from: from.name, av: A.avOf(from), code: table.code, n: table.n, joker: table.joker, playing: table.phase === 'game' });
       // Friends whose app is closed get a notification instead (only when picked by name, not "invite all")
       let pushed = 0;
-      if (Array.isArray(ids)) pushed = await PUSH.invite(friends.filter(id => !online.has(id)).slice(0, 20), from.name, table.code, table.n, table.joker);
+      if (Array.isArray(ids)) pushed = await PUSH.invite(friends.filter(id => !online.has(id)).slice(0, 20), from.name, table.code, table.n, table.joker, table.khul);
       reply(cb, null, { sent: targets.length + pushed });
     } catch (e) { friendErr(e, cb); }
   });
