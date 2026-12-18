@@ -295,7 +295,7 @@ function renderHand() {
 // Khul: a line over the bottom cards when they are the partner's open cards, or when my own cards are open
 function openTag() {
   if (!S.open) return '';
-  if (S.ask && S.ask.open) return S.ask.auto != null && selected == null ? `<div class="open-tag">Auto: ${esc(nm(S.open.seat))}'s lowest card plays by itself</div>` : `<div class="open-tag pick">Your pick: tap ${esc(nm(S.open.seat))}'s cards at the top</div>`;
+  if (S.ask && S.ask.open) return S.ask.auto != null && selected == null ? `<div class="open-tag">Auto: ${esc(nm(S.open.seat))}'s ${(S.ask.legal || []).length === 1 ? 'only' : 'lowest'} card plays by itself</div>` : `<div class="open-tag pick">Your pick: tap ${esc(nm(S.open.seat))}'s cards at the top</div>`;
   if (S.open.seat === 0 && me0()) return `<div class="open-tag">Your cards are open · ${esc(nm(S.bid.seat))} plays them</div>`;
   return '';
 }
@@ -439,7 +439,7 @@ function bidHistoryHTML() {
 function renderAsk() {
   const a = S.ask;
   const key = a ? a.kind + ':' + (S.round || 0) + ':' + (S.hist ? S.hist.length : 0) + ':' + (S.trick ? S.trick.length : 0) : '';
-  if (key && key !== lastAskKey && !a.auto) { sfx('turn'); if (!document.hidden && navigator.vibrate) try { navigator.vibrate(150); } catch (e) {} }
+  if (key && key !== lastAskKey && a.auto == null) { sfx('turn'); if (!document.hidden && navigator.vibrate) try { navigator.vibrate(150); } catch (e) {} }
   lastAskKey = key;
   if (!a || a.kind === 'play') { hidePanel(); return; }
   const timer = `<div class="ptimer" data-tmr><i></i></div>`;

@@ -615,11 +615,15 @@ class Table {
     // The joker thrower gets the trick (unless the joker flipped it away from their own team)
     return { team, lead: jt.seat, show: jt, credit: jt.seat % 2 === team ? jt.seat : (best || jt).seat, flipped: true };
   }
-  // Auto-play pick: the lowest card of the led suit when none of them can win the trick (null = the player decides)
+  // Auto-play pick (null = the player decides): the only card they are allowed to play (last card of the led suit,
+  // or the last card in hand), else the lowest card of the led suit when none of them can win the trick
   autoPick(seat, cs) {
     const G = this.G;
-    if (!AUTO_PLAY || G.joker || !G.trick.length || this.guidedOn()) return null; // Classic only (Khul too: also the open hand); not the coached game
+    if (!AUTO_PLAY || G.joker || this.guidedOn()) return null; // Classic only (Khul too: also the open hand); not the coached game
     if (this.autoOff && this.autoOff(this.seats[cs].pid)) return null; // the player turned it off
+    const legal = this.legalCards(G.players[seat].hand);
+    if (legal.length === 1) return legal[0]; // only one choice (manager, Dec 18 2026): even if it wins the trick
+    if (!G.trick.length) return null;
     const mine = G.players[seat].hand.filter(c => c.s === G.leadSuit);
     if (!mine.length) return null; // no card of that suit: cut or throw is a real choice
     const cur = this.currentWinner();
