@@ -29,6 +29,8 @@ const KHUL_MS = { play: 20000, bid: 30000, trump: 30000, go: 20000 }; // go: aft
 // that suit can beat the card winning the trick, the game plays their lowest one after a 1-2s pause (looks like a normal
 // play, so it gives nothing away). They can still tap another card in that time. Each player can turn it off (profile
 // sheet). Khul Classic too (manager, same day): the bid winner doesn't have to tap the open hand's obvious card.
+// Joker games too (manager, same day, "middle path"): the only allowed card always; the lowest card only once every
+// joker of the hand has been played (before that a low card can still duck under a joker, so the player decides).
 // TO REVERSE: set AUTO_PLAY to false and deploy.
 const AUTO_PLAY = true;
 const KAKA_CHANCE = 0.5; // Kaka sits in about half the games (at closed testers' tables)
@@ -619,11 +621,12 @@ class Table {
   // or the last card in hand), else the lowest card of the led suit when none of them can win the trick
   autoPick(seat, cs) {
     const G = this.G;
-    if (!AUTO_PLAY || G.joker || this.guidedOn()) return null; // Classic only (Khul too: also the open hand); not the coached game
+    if (!AUTO_PLAY || this.guidedOn()) return null; // Classic and Joker (Khul too: also the open hand); not the coached game
     if (this.autoOff && this.autoOff(this.seats[cs].pid)) return null; // the player turned it off
     const legal = this.legalCards(G.players[seat].hand);
     if (legal.length === 1) return legal[0]; // only one choice (manager, Dec 18 2026): even if it wins the trick
     if (!G.trick.length) return null;
+    if (G.joker && G.players.some(p => p.hand.some(isJ))) return null; // Joker game: lowest card only once all jokers are out
     const mine = G.players[seat].hand.filter(c => c.s === G.leadSuit);
     if (!mine.length) return null; // no card of that suit: cut or throw is a real choice
     const cur = this.currentWinner();
