@@ -103,11 +103,26 @@ function parseRef(ref) {
   const q = new URLSearchParams(String(ref || '')), src = (q.get('utm_source') || '').slice(0, 40), med = (q.get('utm_medium') || '').slice(0, 40);
   return { source: src || (ref ? 'other' : 'unknown'), medium: med || null };
 }
+// fix (Dec 18 2026): the app reported a plain Play install, then its first page turned out to be a friend's table link.
+// Only an invite may fix, and only a row without a campaign (Play search, no campaign, not from Play) is changed.
+const NO_CAMPAIGN = ['google-play', '(not set)', 'unknown'];
 function sourceSeen(pid, o) {
   const row = { pid, app: !!o.app, ref: o.ref || '', ...parseRef(o.ref), installed_at: o.at ? new Date(o.at * 1000).toISOString() : null };
-  if (!enabled) { if (!srcMem.has(pid)) srcMem.set(pid, { ...row, at: new Date().toISOString() }); return; }
+  const fix = o.fix && row.source === 'invite', upd = { ref: row.ref, source: row.source, medium: row.medium };
+  if (!enabled) {
+    const old = srcMem.get(pid);
+    if (!old) srcMem.set(pid, { ...row, at: new Date().toISOString() });
+    else if (fix && NO_CAMPAIGN.includes(old.source)) Object.assign(old, upd);
+    return;
+  }
+  const warn = e => { if (!srcWarned) { srcWarned = true; console.error('install sources:', e.message, '(run supabase-source.sql in Supabase)'); } };
   sb('/rest/v1/install_sources?on_conflict=pid', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(row) })
-    .catch(e => { if (!srcWarned) { srcWarned = true; console.error('install sources:', e.message, '(run supabase-source.sql in Supabase)'); } });
+    .then(() => {
+      if (!fix) return;
+      const only = NO_CAMPAIGN.map(v => encodeURIComponent('"' + v + '"')).join(',');
+      return sb(`/rest/v1/install_sources?pid=eq.${encodeURIComponent(pid)}&source=in.(${only})`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(upd) });
+    })
+    .catch(warn);
 }
 
 // Admin: find players by name (guests and accounts) with their full stats
@@ -230,6 +245,7 @@ function srcLabel(r) {
   if (s === 'share_win') return 'Shared win';
   if (s === 'share_sweep') return 'Shared sweep';
   if (s === 'share_whitewash') return 'Shared whitewash';
+  if (s === 'invite') return m === 'app' || m === 'web' ? "Friend's table link" : "Friend's table link, then the website's app button";
   if (s === 'website') return 'Website' + (m ? ' (' + m.replace(/_/g, ' ') + ')' : '');
   if (s === 'unknown') return 'Not from Play';
   return s + (m ? ' / ' + m : '');

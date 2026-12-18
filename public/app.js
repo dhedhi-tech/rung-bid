@@ -18,12 +18,18 @@ const store = {
 // A link opened from the "open in browser" help carries the player id, so the seat comes along
 const urlPid = (new URLSearchParams(location.search).get('p') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
 if (urlPid) { store.set('rb-pid', urlPid); }
+// Has this phone played here before? (checked before anything below saves a name)
+const freshPhone = !['rb-first', 'rb-started', 'rb-name', 'rb-coached', 'rb-tut-seen', 'rb-games-done'].some(k => store.get(k));
 const urlName = (new URLSearchParams(location.search).get('n') || '').slice(0, 14);
 if (urlName && !store.get('rb-name')) store.set('rb-name', urlName);
 let pid = store.get('rb-pid');
 if (!pid) { pid = 'p' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('rb-pid', pid); }
 let myName = store.get('rb-name') || '';
 let tableCode = (new URLSearchParams(location.search).get('t') || '').toUpperCase() || null;
+// Came by invite (manager, Dec 18 2026): a phone whose first visit is a friend's table link, before it has played anything
+// here, is tagged 'invite' (admin "Where new players came from"; Play links on the website then carry utm_source=invite). Nothing shown.
+if (tableCode && !urlPid && freshPhone && !store.get('rb-came') && tableCode !== store.get('rb-table')) store.set('rb-came', 'invite');
+const cameByInvite = () => store.get('rb-came') === 'invite';
 // Hand replay (Nov 29 2026): /?rp=<id>&me=<seat> plays a saved hand on this same game screen (replay-play.js), no server game
 const RP_ID = (new URLSearchParams(location.search).get('rp') || '').replace(/[^\w-]/g, '').slice(0, 30) || null;
 let homeN = 4, homeJ = false, homeL = 6, homePub = true, homeCoach = true, homeSwap = false, homeK = false; // homeK: Khul (testers' beta) // Quick (6 hands) by default (manager, Dec 10 2026)
@@ -701,7 +707,7 @@ const APP_AUTH_URL = 'com.dhedhitech.pattaparty://auth';
 const capPlugin = n => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[n]) || null;
 // Android phone browser (not our app): point players to the Play Store app
 const ANDROID_WEB = !NATIVE_APP && /Android/i.test(navigator.userAgent || '');
-const playUrl = from => 'https://play.google.com/store/apps/details?id=com.dhedhitech.pattaparty&referrer=' + encodeURIComponent('utm_source=website&utm_medium=' + from);
+const playUrl = from => 'https://play.google.com/store/apps/details?id=com.dhedhitech.pattaparty&referrer=' + encodeURIComponent('utm_source=' + (cameByInvite() ? 'invite' : 'website') + '&utm_medium=' + from);
 const TROPHY = `<svg viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset=".45" stop-color="#f4c542"/><stop offset="1" stop-color="#b57b12"/></linearGradient></defs>
       <path d="M34 18h52v18c0 17-11 30-26 30S34 53 34 36z" fill="url(#tg)"/><path d="M34 24H18c0 14 7 23 18 24M86 24h16c0 14-7 23-18 24" fill="none" stroke="#e0a92e" stroke-width="6" stroke-linecap="round"/>
       <rect x="54" y="64" width="12" height="18" fill="#d99a24"/><rect x="38" y="82" width="44" height="12" rx="3" fill="url(#tg)"/><rect x="32" y="94" width="56" height="10" rx="3" fill="#8a5a10"/>
@@ -1939,15 +1945,25 @@ function leaveTable() {
 // Where this player came from, sent once per phone (admin "Where new players came from"):
 // app = Google Play install referrer (app with the InstallRef plugin); website = ?ref= from a /get share link
 const urlRef = (new URLSearchParams(location.search).get('ref') || '').replace(/[^a-z_]/gi, '').slice(0, 30);
+// Came by invite (Dec 18 2026): website = utm_source=invite&utm_medium=web; app installed from Play without a campaign whose first
+// open here was a friend's table link = utm_source=invite&utm_medium=app (Google's own referrer kept after &play=). The app often
+// reports before the link page loads, so an invite found later is sent once more with fix: 1 (server only upgrades a no-campaign row).
 async function sendSource() {
-  if (store.get('rb-src-sent')) return;
+  const inv = cameByInvite(), sent = store.get('rb-src-sent');
+  if (sent && (!inv || sent === 'inv')) return;
   let body = null;
   if (NATIVE_APP) {
-    const ir = capPlugin('InstallRef'); if (!ir) return; // older app version
-    try { const r = await ir.get(); if (!r || (r.ref === '' && !r.at)) return; body = { app: 1, ref: String(r.ref || '').slice(0, 300), at: +r.at || 0 }; } catch (e) { return; }
+    const ir = capPlugin('InstallRef');
+    let ref = '', at = 0;
+    if (ir) { try { const r = await ir.get(); ref = String((r && r.ref) || '').slice(0, 300); at = +(r && r.at) || 0; } catch (e) {} }
+    if (inv) { const s = new URLSearchParams(ref).get('utm_source') || ''; if (!s || s === 'google-play' || s === '(not set)') ref = 'utm_source=invite&utm_medium=app' + (ref ? '&play=' + encodeURIComponent(ref) : ''); }
+    if (ref || at) body = { app: 1, ref, at }; // older app version without InstallRef: nothing known unless it came by invite
   } else if (urlRef) body = { app: 0, ref: 'utm_source=' + urlRef, at: 0 };
+  else if (inv) body = { app: 0, ref: 'utm_source=invite&utm_medium=web', at: 0 };
   if (!body) return;
-  sock.emit('source', body, r => { if (r && r.ok) store.set('rb-src-sent', '1'); });
+  const isInv = body.ref.startsWith('utm_source=invite');
+  if (sent && !isInv) { store.set('rb-src-sent', 'inv'); return; } // already reported a real campaign: keep it
+  sock.emit('source', sent ? { ...body, fix: 1 } : body, r => { if (r && r.ok) store.set('rb-src-sent', isInv ? 'inv' : '1'); });
 }
 sock.on('connect', async () => {
   clearTimeout(waking); $('conn').hidden = true;

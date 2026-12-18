@@ -320,7 +320,7 @@ io.on('connection', socket => {
   // Install source (Play install referrer from the app, or ?ref= on the website), once per phone
   socket.on('source', (o, cb) => {
     if (!o || typeof o !== 'object') return reply(cb, 'bad');
-    S.sourceSeen(pid, { app: !!o.app, ref: String(o.ref || '').slice(0, 300), at: +o.at || 0 });
+    S.sourceSeen(pid, { app: !!o.app, ref: String(o.ref || '').slice(0, 300), at: +o.at || 0, fix: !!o.fix });
     reply(cb, null, {});
   });
 
