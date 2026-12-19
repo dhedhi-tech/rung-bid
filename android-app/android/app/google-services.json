@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "900091433871",
+    "project_id": "rung-bid",
+    "storage_bucket": "rung-bid.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:900091433871:android:a06e06a336fd2deb0d71fa",
+        "android_client_info": {
+          "package_name": "com.dhedhitech.pattaparty"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBPKVX9lO227_34e3_8yTj9oygBdF9zBuU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
