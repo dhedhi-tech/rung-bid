@@ -504,7 +504,7 @@ function closeModal() { modalKind = null; $('modal').hidden = true; }
 let pushHomeTried = false; // notifications asked on the home screen this session (pushAskHome)
 // Update popup (appUpdateCheck): APP_LATEST = the Play version code of the newest app, set ONLY once Play shows that release
 // live, else "Update" opens a Play page with nothing to update. 0 = off. APP_NEW = one line of what's new, English and Urdu.
-const APP_LATEST = 0;
+const APP_LATEST = 26;
 const APP_NEW = ['Get a notification when friends invite you to play', 'دوست کھیلنے بلائیں تو نوٹیفیکیشن ملے گا'];
 let updTried = false;
 function homeScreen(err) { welcomeScreen(err); }
