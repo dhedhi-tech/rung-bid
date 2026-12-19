@@ -157,13 +157,15 @@ async function findPlayer(q) {
 }
 
 // ---- report for the admin page ----
+// Accounts made by Google's test phones carry equipped.test (server.js signedIn); the admin lists leave them out
+const REAL_ACCT = 'equipped->>test=is.null';
 async function report() {
   if (!enabled) return memReport();
   const [daily, top, count, recent] = await Promise.all([
     sb('/rest/v1/admin_daily?select=*&order=day.desc&limit=30'),
-    sb('/rest/v1/profiles?select=name,xp,coins,games,wins,created_at&order=games.desc,xp.desc&limit=15'),
-    sb('/rest/v1/profiles?select=id&limit=1', { headers: { Prefer: 'count=exact' } }),
-    sb('/rest/v1/profiles?select=id,name,created_at,games,xp&order=created_at.desc&limit=30'),
+    sb(`/rest/v1/profiles?select=name,xp,coins,games,wins,created_at&${REAL_ACCT}&order=games.desc,xp.desc&limit=15`),
+    sb(`/rest/v1/profiles?select=id&${REAL_ACCT}&limit=1`, { headers: { Prefer: 'count=exact' } }),
+    sb(`/rest/v1/profiles?select=id,name,created_at,games,xp&${REAL_ACCT}&order=created_at.desc&limit=30`),
   ]);
   const total = count.range ? Number(count.range.split('/')[1]) || 0 : 0;
   // Players list (named or signed-in people seen in the last 30 days, longest absent first) and return rate
@@ -199,6 +201,9 @@ async function report() {
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
     const rows = (await sb(`/rest/v1/install_sources?select=pid,app,source,medium,at,installed_at&at=gte.${since}&order=at.desc&limit=2000`)).data || [];
     sources = countSources(rows);
+    const testPh = new Set(rows.filter(r => r.source === 'google-test').map(r => r.pid)); // Google's test phones
+    if (first) first = first.filter(f => !testPh.has(f.pid));
+    if (app) app = app.filter(a => !testPh.has(a.pid));
     if (first) { const by = new Map(rows.map(r => [r.pid, r])); for (const f of first) { const r = by.get(f.pid); if (r) f.source = srcLabel(r); } }
   } catch (e) { sources = null; }
   return { daily: daily.data || [], top: top.data || [], accounts: total, recent: recent.data || [], app, people, retention, modes, first, sources };

@@ -2315,9 +2315,13 @@ if (NATIVE_APP) {
   if (store.get('rb-test')) sock.auth.test = 1;
   else if (NATIVE_APP) {
     const ir = capPlugin('InstallRef');
-    if (ir && ir.testLab) {
-      try { const r = await Promise.race([ir.testLab(), new Promise(res => setTimeout(() => res(null), 1500))]); if (r && r.testLab) { store.set('rb-test', '1'); sock.auth.test = 1; } } catch (e) {}
-    }
+    const wait = p => Promise.race([p, new Promise(res => setTimeout(() => res(null), 1500))]).catch(() => null);
+    // Two signs: the Test Lab setting (Android blocks reading it on new phones, so it never fired), or (Dec 20 2026)
+    // a brand-new phone whose app did not come from the Play Store: Google says "google-play / organic" with no
+    // install time. Every real Play install has one; every phone like that so far was Google's robot on an upload day.
+    const [lab, ref] = await Promise.all([ir && ir.testLab ? wait(ir.testLab()) : null, ir && ir.get && freshPhone ? wait(ir.get()) : null]);
+    const notPlay = ref && !(+ref.at) && /utm_source=google-play/.test(ref.ref || '') && /utm_medium=organic/.test(ref.ref || '');
+    if ((lab && lab.testLab) || notPlay) { store.set('rb-test', '1'); sock.auth.test = 1; }
   }
   if (!RP_ID) sock.connect();
 })();

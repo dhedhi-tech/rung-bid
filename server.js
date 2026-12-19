@@ -430,6 +430,8 @@ io.on('connection', socket => {
     name = cleanName(nm);
     S.playerSeen(pid, !!socket.data.uid, name, socket.data.uid);
     S.firstSeen(pid, 'changed name to ' + name, { now_name: name });
+    // Guest's saved profile takes the new name now (Dec 20 2026: "Smart boy" stayed "Guest 815" there, so the admin player card couldn't find him)
+    { const g = pidGuest.get(pid); if (g && !pidAuth.has(pid) && name && name !== 'Player' && g.name !== name) { g.name = name.slice(0, 14); if (!g._unsaved) A.save(g); } }
     if (table) { const p = table.players.get(pid); if (p) { p.name = name; if (p.seat != null && !table.seats[p.seat].bot) table.seats[p.seat].name = name; } table.broadcast(); }
     reply(cb);
   });
@@ -474,6 +476,10 @@ io.on('connection', socket => {
   // ---- accounts ----
   const signedIn = async (user, cb) => {
     const profile = await A.load(user);
+    // A Google test phone that signs up (e.g. "Ron Berry", Dec 19 2026): mark the new account so admin sign-ups and stats leave it out
+    if (S.isTest(pid) && !(profile.equipped && profile.equipped.test) && profile.created_at && Date.now() - new Date(profile.created_at) < 864e5) {
+      profile.equipped = { ...(profile.equipped || {}), test: true }; A.save(profile);
+    }
     if (socket.data.uid && socket.data.uid !== profile.id) goOffline(socket.data.uid, socket);
     pidAuth.set(pid, { profile });
     socket.data.uid = profile.id; goOnline(profile.id, socket); if (socket.data.app) PUSH.linkUid(pid, profile.id);

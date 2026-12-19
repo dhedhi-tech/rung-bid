@@ -35,12 +35,14 @@ alter table public.game_log enable row level security;
 -- Daily summary (Pakistan time)
 create or replace view public.admin_daily with (security_invoker = true) as
 -- A person is counted by the name they typed, else their account, else their player id
+-- Google's test phones (install_sources source 'google-test') and accounts they made (equipped.test) are left out (Dec 20 2026)
 with k as (
   select day, signed,
          case when coalesce(lower(trim(name)), '') not in ('', 'player') then 'n:' || lower(trim(name))
               when uid is not null then 'u:' || uid
               else 'p:' || pid end as who
   from public.player_days
+  where not exists (select 1 from public.install_sources i where i.pid = player_days.pid and i.source = 'google-test')
 ), f as (
   select who, min(day) as first_day from k group by who
 ), p as (
@@ -66,7 +68,7 @@ with k as (
   from public.game_log group by 1
 ), s as (
   select (created_at at time zone 'Asia/Karachi')::date as day, count(*) as signups
-  from public.profiles group by 1
+  from public.profiles where equipped->>'test' is null group by 1
 ), d as (select day from p union select day from g union select day from s)
 select d.day,
        coalesce(p.players, 0) as players, coalesce(p.signed_players, 0) as signed_players, coalesce(p.new_players, 0) as new_players,
@@ -90,6 +92,7 @@ with k as (
               when uid is not null then 'u:' || uid
               else 'p:' || pid end as who
   from public.player_days
+  where not exists (select 1 from public.install_sources i where i.pid = player_days.pid and i.source = 'google-test')
 )
 select who,
        (array_agg(name order by day desc) filter (where coalesce(trim(name), '') <> ''))[1] as name,
