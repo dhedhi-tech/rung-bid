@@ -35,7 +35,7 @@ const KHUL_MS = { play: 20000, bid: 30000, trump: 30000, go: 20000 }; // go: aft
 // TO REVERSE: set AUTO_PLAY to false and deploy.
 const AUTO_PLAY = true;
 // Declare victory and Game decided (manager, Dec 19 2026). Declare: the player on lead whose own cards (Khul bid winner:
-// both his hands) surely win every trick the team still needs (declare.js) gets a Declare button; the other team's real
+// both his hands) win every trick the team still needs in ANY order, 100% (declare.js), gets a Declare button; the other team's real
 // players Allow or Don't allow (bots allow; silence = allow). Game decided: last hand of a Quick/Normal game, once even
 // the best result can't bring the losing team level, every real player is asked End game / Keep playing (silence = end).
 // VOTE_MS: time to answer both (manager: start with 10s, shorten if it feels too long). TO REVERSE: DECLARE / GAME_DECIDED = false.
@@ -626,7 +626,7 @@ class Table {
     for (const t of tries) {
       if (t.k < 2) continue; // one trick left: just play it
       const res = DECL.plan({ n: G.n, trump: G.trump, hands, ctrl: ctrlSeats, adv, unknown, sizes, pool, lead: leader, k: t.k });
-      if (res) return { ...t, team, seat: leader, by: this.ctrl(leader), win: res.win, moves: res.moves, ctrlSeats, adv };
+      if (res) return { ...t, team, seat: leader, by: this.ctrl(leader), win: res.win, sure: res.sure, ctrlSeats, adv };
     }
     return null;
   }
