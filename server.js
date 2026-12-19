@@ -268,6 +268,7 @@ function wireProgress(t) {
     } catch (e) { console.error('noteGame', e.message); }
     return id;
   };
+  t.onGameDecided = () => { try { RP.gameOver(t.gameId); } catch (e) { console.error('decided', e.message); } }; // My last games: the game is over
   t.onHandEnd = info => {
     if (info.over && realGame()) S.logGame({ kind: 'finish', ...tableInfo(t), hands: t.G.handNo });
     if (info.over) try { levelUp(t, info); } catch (e) { console.error('skill', e); }
@@ -282,7 +283,7 @@ function wireProgress(t) {
       if (!s.pid) continue;
       // (skipped only while the first game itself is running; "Play again" on the same table counts again)
       if (!(t.first && t.first.pid === s.pid && !t.first.done && !info.over)) S.firstSeen(s.pid, info.over ? `finished a ${tName(t)} game, ${info.gameWinner === s.seat % 2 ? 'won' : 'lost'}` : `played hand ${t.G.handNo} (${tName(t)})`);
-      try { countHand(t, s.pid); } catch (e) { console.error('skill hands', e); }
+      if (!info.decided) try { countHand(t, s.pid); } catch (e) { console.error('skill hands', e); } // game decided early: the last hand wasn't played
       const a = pidAuth.get(s.pid);
       if (!a) {
         const gp = pidGuest.get(s.pid);
@@ -453,6 +454,11 @@ io.on('connection', socket => {
     reply(cb, err);
     const F = table.first;
     if (!err && F && F.pid === pid) { const rank = { bid: 1, trump: 2, play: 3 }[msg.kind] || 0; if (rank > F.rank) { F.rank = rank; firstStep(pid, rank, 0, { step: ['started', 'bid', 'trump', 'card'][rank] }); } }
+  });
+  // Declare victory / Game decided: Allow or Don't allow, End game or Keep playing (manager, Dec 19 2026)
+  socket.on('vote', (msg, cb) => {
+    if (!table || !msg) return reply(cb, 'Not at a table');
+    reply(cb, table.voteAnswer(pid, !!msg.yes));
   });
   socket.on('coach', (msg, cb) => {
     if (msg && msg.seen) { const F = table && table.first; if (F && F.pid === pid && !F.done) F.last = String(msg.seen).slice(0, 30); return reply(cb); } // first game: last tip shown

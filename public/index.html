@@ -390,6 +390,36 @@ body.rp-recording .sheet button{visibility:hidden}
 body.rp-recording .toast{display:none!important}
 body.rp-clean #rpBar,body.rp-clean .top .tools{visibility:hidden}
 .rp-pick{outline:3px solid #ffd76a!important;box-shadow:0 0 0 7px rgba(255,215,106,.35)!important;transform:scale(1.08)}
+/* Declare victory / Game decided (Dec 19 2026) */
+.declbar{position:absolute;left:8px;right:8px;bottom:8px;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
+.declbar .dec-why{max-width:40%;font:700 12.5px/1.3 var(--font-body);color:#ffe9a6;text-shadow:0 1px 2px #000}
+.declbar .dec-btn{pointer-events:auto;display:flex;align-items:center;gap:8px;padding:9px 14px 9px 11px;border-radius:999px;border:2px solid #f4c542;background:linear-gradient(180deg,#ffd760,#f0a92e);
+  color:#2a1c00;font:800 15px var(--font-body);text-align:left;box-shadow:0 0 0 4px rgba(244,197,66,.25),0 8px 20px rgba(0,0,0,.45);animation:decPulse 1.6s ease-in-out infinite;cursor:pointer}
+.declbar .dec-btn small{display:block;font-weight:700;font-size:11px;opacity:.8;margin-top:1px}
+.declbar .dec-btn .ico{font-size:22px}
+@keyframes decPulse{50%{box-shadow:0 0 0 9px rgba(244,197,66,.12),0 8px 20px rgba(0,0,0,.45)}}
+.hand .card.dec-card{box-shadow:inset 0 0 0 1px var(--paper-edge),0 0 0 3px #f4c542,0 0 18px rgba(244,197,66,.7)}
+.oh-c.dec-card{outline:2px solid #f4c542;outline-offset:1px}
+.decl-box{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:min(88%,340px);text-align:center;padding:14px 12px 16px;border-radius:18px;
+  background:rgba(12,22,24,.94);border:2px solid #f4c542;box-shadow:0 14px 40px rgba(0,0,0,.6)}
+.decl-box .eye{font:800 12px var(--font-body);letter-spacing:.12em;text-transform:uppercase;color:#f4c542}
+.decl-box h3{margin:4px 0 2px;font:900 21px var(--font-display);color:#fff}
+.decl-box .sub{font:600 13px/1.35 var(--font-body);color:var(--muted);margin-bottom:10px}
+.decl-box .row{position:relative;--cw:60px;display:flex;justify-content:center;gap:6px;flex-wrap:nowrap}
+.decl-box .row .card{position:relative;flex:none;box-shadow:inset 0 0 0 1px var(--paper-edge),0 0 0 3px #f4c542,0 6px 16px rgba(0,0,0,.5)}
+.decl-box .kind{margin-top:8px;font:800 13px var(--font-body);color:#ffe9a6}
+.decl-box .res{margin-top:10px;font:800 15px var(--font-body);color:var(--good)}
+.decl-box .res.bad{color:var(--bad)}
+.decl-box .bar{height:5px;border-radius:9px;background:#2b444b;margin:10px 18px 0;overflow:hidden}.decl-box .bar i{display:block;height:100%;width:100%;background:#f4c542;transform-origin:0 50%}
+.decl-box .who{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:10px;font:700 13px var(--font-body)}
+.decl-box .who span{padding:5px 10px;border-radius:999px;background:color-mix(in srgb,#f4c542 18%,#14242a);color:#ffe9a6}
+.decl-box .who .ok{background:color-mix(in srgb,var(--good) 22%,#14242a);color:var(--good)}
+.decl-box .btns{display:flex;gap:8px;margin-top:12px}
+.decl-box .btns button{flex:1;padding:12px 8px;border-radius:12px;font:800 15px var(--font-body);border:0;cursor:pointer}
+.decl-box .btns .yes{background:var(--good);color:#0c1f10}.decl-box .btns .no{background:#22363c;color:var(--fg);border:1px solid #3a5560}
+.decl-box .note{font:600 12px var(--font-body);color:var(--muted);margin-top:8px}
+.dec-line{display:flex;gap:10px;align-items:center;margin:0 0 12px;padding:10px 12px;border-radius:12px;border:1px solid #f4c542;background:color-mix(in srgb,#f4c542 12%,var(--panel));color:#ffe9a6;font:700 14px var(--font-body);text-align:left}
+.dec-line .ico{font-size:22px}.dec-line small{display:block;color:var(--muted);font-weight:600;font-size:12px;margin-top:2px}
 </style>
 <style>
 /* ---------- Online additions ---------- */
@@ -776,6 +806,8 @@ body.asking-leave #coach,body.asking-leave #coachArrow,body.asking-leave #coachD
     <button class="tbl-invite" id="tblInvite" hidden>➕ Invite</button>
     <button class="tut-switch" id="coachBtn" hidden aria-label="Tutorial on or off">🎓 Tutorial <span class="sw"><i></i></span><b class="st">OFF</b></button>
     <div class="announce" id="announce" hidden></div>
+    <div class="declbar" id="declBar" hidden></div>
+    <div class="decl-box" id="declBox" hidden></div>
     <div class="panel" id="panel" hidden><div class="panel-title" id="panelTitle"></div><div id="panelBody"></div></div>
   </main>
 

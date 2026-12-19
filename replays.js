@@ -60,6 +60,15 @@ function noteGame(gid, info) {
     sb('/rest/v1/replay_games?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row) }).catch(quiet);
   }
 }
+// Game decided early (Dec 19 2026): the last hand wasn't played, so mark the game over here
+function gameOver(gid) {
+  const g = gid && games.get(gid); if (!g || g.over) return;
+  g.over = true; g.upd = Date.now();
+  if (enabled) {
+    const row = { id: gid, pids: [...new Set(g.people.map(p => p.pid))], uids: [...new Set(g.people.map(p => p.uid).filter(Boolean))], data: g, upd: new Date(g.upd).toISOString() };
+    sb('/rest/v1/replay_games?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row) }).catch(quiet);
+  }
+}
 // The last 5 games this phone (pid) or Google account (uid) played in, newest first
 async function myGames(pid, uid, max = 5) {
   const mine = g => g.people.some(p => p.pid === pid || (uid && p.uid === uid));
@@ -80,4 +89,4 @@ async function myGames(pid, uid, max = 5) {
   });
 }
 
-module.exports = { save, get, noteGame, myGames };
+module.exports = { save, get, noteGame, myGames, gameOver };

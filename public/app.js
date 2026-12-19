@@ -287,7 +287,8 @@ function renderHand() {
   el.innerHTML = hand.map((c, i) => {
     const isNew = newIds && newIds.has(c.id);
     const auto = legal && S.ask.auto === c.id && selected == null; // auto-play: this card goes by itself (only I see it)
-    const cls = [legal && legal.has(c.id) ? 'legal' : '', selected === c.id ? 'sel' : '', auto ? 'auto' : '', isNew ? 'in' : ''].join(' ');
+    const dec = S.ask && S.ask.declare && S.ask.declare.cards.includes(c.id); // Declare: the cards that win
+    const cls = [legal && legal.has(c.id) ? 'legal' : '', selected === c.id ? 'sel' : '', auto ? 'auto' : '', isNew ? 'in' : '', dec ? 'dec-card' : ''].join(' ');
     return cardHTML(c, cls).replace('class="card', 'style="' + fan(i) + 'left:' + (start + i * step) + 'px;animation-delay:' + (isNew ? (slowDeal() ? newIds.get(c.id) * 300 : i * 25) : 0) + 'ms;z-index:' + i + '" class="card');
   }).join('') + openTag();
   newIds = null;
@@ -309,7 +310,7 @@ function renderOpen() {
   // My pick (bid winner): the box gets bigger and its cards can be tapped (twice on phones, like the hand)
   const pick = !!(S.ask && S.ask.open), legal = pick ? new Set(S.ask.legal) : null;
   const auto = pick && S.ask.auto != null && selected == null; // auto-play: the open hand's obvious card goes by itself
-  const one = c => { const cls = ['oh-c', legal ? (legal.has(c.id) ? 'legal' : 'dim') : '', selected === c.id ? 'sel' : '', auto && S.ask.auto === c.id ? 'auto' : ''].join(' ');
+  const one = c => { const cls = ['oh-c', legal ? (legal.has(c.id) ? 'legal' : 'dim') : '', selected === c.id ? 'sel' : '', auto && S.ask.auto === c.id ? 'auto' : '', S.ask && S.ask.declare && S.ask.declare.cards.includes(c.id) ? 'dec-card' : ''].join(' ');
     const face = isJ(c) ? '🃏' : RL(c.r);
     return pick ? `<button class="${cls}" data-id="${c.id}">${face}</button>` : `<span class="${cls}">${face}</span>`; };
   el.classList.toggle('pick', pick);
@@ -482,6 +483,68 @@ function myTurnText() {
 // Khul: on the open hand's turn, the bid winner plays it from the bottom strip
 const myCards = () => (S.ask && S.ask.open && S.open ? S.open.hand : S.hand) || [];
 
+/* ---------- Declare victory / Game decided (Dec 19 2026) ---------- */
+const cardTxt = cs => cs.map(c => `<bdi>${RL(c.r)}${SYM[c.s] || ''}</bdi>`).join(' ');
+const DECL_KIND = { made: 'Bid made', sweep: 'Clean sweep: double points', whitewash: 'Whitewash: 4× points', broken: 'Bid broken: double points', all13: 'All 13 tricks: 52 points' };
+const GD_HOW = { sweep: 'a clean sweep', made: 'making the bid', whitewash: 'a whitewash', broken: 'breaking the bid', all13: 'all 13 tricks' };
+let declKey = '';
+function voteBits(D, waitWord, autoWord) {
+  const left = Math.ceil((D.left || 0) / 1000);
+  const bar = `<div class="bar"><i data-vt="${Date.now() + (D.left || 0)}" data-vtot="${D.total || 10000}"></i></div>`;
+  if (D.mine) return `<div class="btns">${D.btns}</div><div class="note">${autoWord} in <b data-vs="${Date.now() + (D.left || 0)}">${left}</b>s</div>${bar}`;
+  const waiting = D.need.filter(x => !x.yes);
+  if (!D.need.length || !waiting.length) return '';
+  return `<div class="who">${D.need.map(x => `<span class="${x.yes ? 'ok' : ''}">${x.yes ? '✓' : '⏳'} ${esc(x.seat === 0 && me0() ? 'You' : x.name)}</span>`).join('')}</div>
+    <div class="note">Waiting for ${esc(waiting.map(x => (x.seat === 0 && me0() ? 'you' : x.name)).join(', '))} ${waitWord}</div>${bar}`;
+}
+function renderDecl() {
+  const bar = $('declBar'), box = $('declBox'); if (!bar || !box) return;
+  // My turn to lead and my cards surely win: the Declare button (only I see it)
+  const off = S.ask && S.ask.kind === 'play' && S.ask.declare && !S.decl && !S.gd ? S.ask.declare : null;
+  if (off) {
+    const cards = off.cards.map(id => (S.hand || []).concat(S.open ? S.open.hand : []).find(c => c.id === id)).filter(Boolean); // Khul: from both hands
+    const html = `<div class="dec-why">Your ${cardTxt(cards.length ? cards : [])} win the ${off.k} tricks you still need</div>
+      <button class="dec-btn" id="decBtn"><span class="ico">🏆</span><span>Declare<small>Baqi sab hamare</small></span></button>`;
+    if (bar.dataset.k !== html) { bar.innerHTML = html; bar.dataset.k = html; $('decBtn').onclick = () => { bar.hidden = true; send('act', { kind: 'play', value: -1 }); }; }
+    bar.hidden = false;
+  } else { bar.hidden = true; bar.dataset.k = ''; }
+  // The box everyone sees
+  const D = S.decl, G = S.gd;
+  if (!D && !G) { box.hidden = true; declKey = ''; return; }
+  let html;
+  if (D) {
+    const you = D.seat === 0 && me0(), who = esc(nm(D.seat));
+    const cards = D.cards.map(c => cardHTML(c)).join('');
+    let status;
+    if (D.no) status = `<div class="res bad">${esc(D.no)} didn't allow it. Play on</div>`;
+    else if (D.ok) status = '<div class="res">✓ Allowed</div>';
+    else status = voteBits({ ...D, btns: '<button class="yes" data-vote="1">✓ Allow</button><button class="no" data-vote="0">Don\'t allow</button>' }, 'to allow', 'Allowed by itself') || '<div class="res">✓ Allowed</div>';
+    html = `<div class="eye">🏆 ${you ? 'You declared' : `${who} declares victory`}</div><h3>Baqi sab hamare</h3>
+      <div class="sub">${you ? `These cards win the ${D.k} tricks your team still needs` : `These cards win the ${D.k} tricks ${esc(teamName(D.team).toLowerCase())} still need, whatever anyone holds`}</div>
+      <div class="row" style="--cw:${Math.min(60, Math.floor(290 / Math.max(1, D.cards.length)) - 6)}px">${cards}</div><div class="kind">${DECL_KIND[D.kind] || ''}</div>${status}`;
+  } else {
+    const L = G.lead, T = 1 - L;
+    const head = S.spectator ? `${teamName(L)} ${sv(L, 'wins', 'win')} this game` : L === 0 ? 'Your team wins this game' : 'Opponents win this game';
+    let status;
+    if (G.no) status = `<div class="res bad">${esc(G.no)} wants to keep playing</div>`;
+    else status = voteBits({ ...G, btns: '<button class="yes" data-vote="1">End game</button><button class="no" data-vote="0">Keep playing</button>' }, 'to agree', 'Ends by itself') || '<div class="res">Ending the game</div>';
+    html = `<div class="eye">🏁 Game decided</div><h3>${head}</h3>
+      <div class="sub">Last hand. ${esc(teamName(T))} ${sv(T, 'is', 'are')} ${G.d} behind.<br>Even ${GD_HOW[G.how] || 'the best result'} (bid ${G.v}) gives only ${G.max}.</div>${status}`;
+  }
+  const cmp = html.replace(/data-v[ts]="\d+"/g, ''); // the countdown keeps running on the same box
+  if (cmp !== declKey) {
+    const fresh = !declKey; declKey = cmp; box.innerHTML = html;
+    if (fresh && (D || G) && (D ? D.mine : G.mine)) { sfx('turn'); if (navigator.vibrate) try { navigator.vibrate(150); } catch (e) {} }
+  }
+  box.hidden = false;
+  tickTimers();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('#declBox [data-vote]'); if (!b) return;
+  b.parentElement.querySelectorAll('button').forEach(x => { x.disabled = true; });
+  send('vote', { yes: b.dataset.vote === '1' });
+});
+
 /* ---------- timers ---------- */
 function tickTimers() {
   const left = deadlineAt ? Math.max(0, deadlineAt - Date.now()) : 0;
@@ -490,6 +553,8 @@ function tickTimers() {
     const i = el.querySelector('i'); if (i) i.style.transform = `scaleX(${frac})`;
     el.classList.toggle('low', left < 5000);
   });
+  document.querySelectorAll('[data-vt]').forEach(el => { const l = Math.max(0, +el.dataset.vt - Date.now()); el.style.transform = `scaleX(${l / (+el.dataset.vtot || 10000)})`; });
+  document.querySelectorAll('[data-vs]').forEach(el => { el.textContent = Math.ceil(Math.max(0, +el.dataset.vs - Date.now()) / 1000); });
   const cd = document.querySelector('[data-countdown]');
   if (cd && S && S.result) { const ms = Math.max(0, resultAt - Date.now()); cd.textContent = Math.ceil(ms / 1000); }
 }
@@ -1404,10 +1469,10 @@ function resultScreen() {
   noteHighlight(R);
   const you = R.winner === 0 && me0();
   const good = S.spectator ? '' : (R.winner === 0 ? 'good' : 'bad');
-  const grid = `<div class="res-grid">
+  const grid = `<div class="res-grid">${R.decided ? '' : `
       <div><span>Contract</span><b>${esc(R.contract)} · ${esc(R.bidder)}</b></div>
       <div><span>Tricks</span><b>${teamName(0)} ${R.tricks[0]} · ${teamName(1)} ${R.tricks[1]}</b></div>
-      <div><span>Points</span><b class="${good}">${teamName(R.winner)} +${R.pts}</b></div>
+      <div><span>Points</span><b class="${good}">${teamName(R.winner)} +${R.pts}</b></div>`}
       <div><span>Score</span><b>${scoreText()}</b></div>
       <div><span>${teamName(0)} total won</span><b>${S.won[0]}</b></div>
       <div><span>${teamName(1)} total won</span><b>${S.won[1]}</b></div></div>`;
@@ -1420,9 +1485,10 @@ function resultScreen() {
     if (me0()) maybeAskReview(overKey, iWon); // counts the game first; Google's window opens 2s later
     const rate = rateBoxOn(overKey, iWon);
     openModal('over', `<div class="over-hero ${iWon ? 'win' : me0() ? 'lose' : ''}"><div class="trophy">${trophy}</div>
-      <div class="eyebrow">Game over · ${R.byLimit ? 'hand limit reached' : S.handNo + ' hands'}</div>
+      <div class="eyebrow">Game over · ${R.decided ? 'decided early' : R.byLimit ? 'hand limit reached' : S.handNo + ' hands'}</div>
       <h2 class="over-title ${S.spectator ? '' : w === 0 ? 'good' : 'bad'}">${iWon ? 'Your team wins!' : `${teamName(w)} ${sv(w, 'wins', 'win')}`}</h2>
-      <p class="over-sub">${margin ? `Won by ${margin} point${margin === 1 ? '' : 's'}` : ''}</p></div>${grid}
+      <p class="over-sub">${margin ? `Won by ${margin} point${margin === 1 ? '' : 's'}` : ''}</p></div>
+      ${R.decided ? `<div class="dec-line"><span class="ico">🏁</span><span>Game decided early · hand ${R.handNo} not played<small>${esc(teamName(1 - R.winner))} could get at most ${R.decided.max} and ${sv(1 - R.winner, 'was', 'were')} ${R.decided.d} behind</small></span></div>` : ''}${R.declared ? `<div class="dec-line"><span class="ico">🏆</span><span>Last hand declared by ${esc(R.declared.you ? 'You' : R.declared.by)}<small>${R.declared.k} tricks not played (${cardTxt(R.declared.cards || [])})</small></span></div>` : ''}${grid}
       ${iWon ? '<button class="share-win" id="shareWin">🏆 Share your win</button>' : ''}
       ${rate ? rateBoxHTML() : ''}
       ${levelUpHTML()}
@@ -1450,7 +1516,8 @@ function resultScreen() {
   resultAt = Date.now() + (R.endsAt || 0);
   pushCountHand(R);
   const lvl = levelUpHTML(), ng = nudgeHTML(R, false), pg = lvl || ng ? '' : pushAgainHTML(R); // one box at a time
-  openModal('result', `<div class="eyebrow">Hand ${R.handNo} result</div><h2 class="${good}">${colourNames(R.title)}</h2>${grid}${lvl}
+  const dl = R.declared ? `<div class="dec-line"><span class="ico">🏆</span><span>Declared by ${esc(R.declared.you ? 'You' : R.declared.by)}${R.declared.allowed && R.declared.allowed.length ? ` · allowed by ${esc(R.declared.allowed.join(', '))}` : ''}<small>${R.declared.k} tricks not played (${cardTxt(R.declared.cards || [])})</small></span></div>` : '';
+  openModal('result', `<div class="eyebrow">Hand ${R.handNo} result</div><h2 class="${good}">${colourNames(R.title)}</h2>${dl}${grid}${lvl}
     ${R.deciderNext ? '<p><b>Scores are level after the last hand.</b> One decider hand to finish the game.</p>' : ''}
     <p>Next dealer: ${colourNames(R.next || '')}. Next hand in <b class="countdown" data-countdown>${Math.ceil((R.endsAt || 0) / 1000)}</b>s.</p>
     ${featShare(R) ? `<button class="share-win" id="shareFeat">${featShare(R).label}</button>` : ''}
@@ -1474,7 +1541,7 @@ function render() {
   if (S.deadline) { deadlineAt = Date.now() + S.deadline; deadlineTotal = S.gphase === 'play' ? 8000 : 20000; } else deadlineAt = 0;
   if (!S.ask || S.ask.kind !== 'play') selected = null;
 
-  renderTricks(); renderHeader(); renderSeats(); renderHand(); renderOpen(); renderStatus(); renderTrickCards(); renderJokers();
+  renderTricks(); renderHeader(); renderSeats(); renderHand(); renderOpen(); renderStatus(); renderTrickCards(); renderJokers(); renderDecl();
   const t = myTurnText() || (S.ask && S.ask.kind === 'bid' ? 'Your bid' : S.ask && S.ask.kind === 'trump' ? 'Call trump' : null);
   if (t) $('stMain').textContent = t;
   renderAsk(); applyVoiceMutes();
@@ -1558,6 +1625,7 @@ function onFx(f) {
     }
     case 'go': sfx('trump'); announce('Khul', '🎯', `${esc(nm(f.seat))} ${f.seat === 0 && me0() ? 'go' : 'goes'} for all 13`, '52 points if every trick is won', 'jann', 1800); break;
     case 'open': sfx('trump'); announce('Khul', '🂠', `${esc(nm(f.seat))}'s cards open`, colourNames(f.sub || ''), 'jann', 1800); break;
+    case 'declare': case 'decided': sfx('trump'); break;
     case 'stuck': sfx('lose'); announce('Stuck', '⇄', `${esc(nm(f.seat))} can't lead`, `${teamName(f.team)} take ${f.left} trick${f.left > 1 ? 's' : ''}`, 'jann', 2000); break;
     case 'handEnd': {
       const mine = me0() && f.team === 0;

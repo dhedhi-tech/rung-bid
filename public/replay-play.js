@@ -115,6 +115,11 @@
       } else if (e.t === 'x') {
         G.tricksWon[e.team] += e.left; G.jUsed += e.left;
         snap(2300, [{ type: 'stuck', seat: e.s, left: e.left, team: e.team }]);
+      } else if (e.t === 'c') { // Declare victory (Dec 19 2026): the declared cards, then the tricks go to that team
+        G.active = -1; G.decl = { seat: e.s, team: e.team, k: e.k, kind: e.kd, cards: e.c.map(([id, s, r]) => ({ id, s, r })) };
+        snap(2600, [{ type: 'declare', seat: e.s }]);
+        G.tricksWon[e.team] += e.k; G.tricks[e.s] += e.k; G.decl = null;
+        snap(400);
       } else if (e.t === 'e') snap(250, [{ type: 'react', seat: e.s, emo: e.e }]);
       else if (e.t === 'k') snap(250, [{ type: 'sticker', seat: e.s, id: e.id }]);
     }
@@ -148,6 +153,7 @@
       hand: me >= 0 ? G.hands[me] : [], main: '', log: [], deadline: 0, over: null,
       open: G.dummy != null ? { seat: rot(G.dummy), hand: G.hands[G.dummy] } : null,
       jokers: R.joker ? { total: n === 4 ? 1 : 2, used: G.jUsed || 0 } : null,
+      decl: G.decl ? { seat: rot(G.decl.seat), team: rotTeam(G.decl.team), k: G.decl.k, kind: G.decl.kind, cards: G.decl.cards, need: [], ok: true, no: null, mine: false, left: 0, total: 1 } : null,
     };
     if (f.ask) v.ask = f.ask;
     return v;

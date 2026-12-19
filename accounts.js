@@ -276,11 +276,12 @@ function equip(p, item) {
 // Hand results -> XP per player
 function handGains(info, seatIdx) {
   const team = seatIdx % 2, won = info.winner === team;
-  let xp = XP.hand, coins = 0; const stats = { hands: 1 };
+  let xp = XP.hand, coins = 0; let stats = { hands: 1 };
   if (won) { xp += XP.handWin; stats.hand_wins = 1; }
   if (info.bidSeat === seatIdx) { stats.bids_total = 1; if (won) { xp += XP.bidMade; stats.bids_made = 1; } }
   if (won && info.kind === 'sweep') { xp += XP.sweep; stats.sweeps = 1; }
   if (won && info.kind === 'whitewash') { xp += XP.whitewash; stats.sweeps = 1; }
+  if (info.decided) { xp = 0; stats = {}; } // game decided early (Dec 19 2026): the last hand wasn't played, only the game counts
   if (info.over) {
     xp += XP.game; coins += COINS.game; stats.games = 1;
     if (info.gameWinner === team) { xp += XP.gameWin; coins += COINS.gameWin; stats.wins = 1; }

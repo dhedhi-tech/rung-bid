@@ -2,6 +2,7 @@
 // runs bots for empty or idle seats, and sends each player only what they are allowed to see.
 
 const crypto = require('crypto');
+const DECL = require('./declare');
 const SUITS = ['S', 'H', 'C', 'D'];
 const SYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const SNAME = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' };
@@ -33,6 +34,12 @@ const KHUL_MS = { play: 20000, bid: 30000, trump: 30000, go: 20000 }; // go: aft
 // joker of the hand has been played (before that a low card can still duck under a joker, so the player decides).
 // TO REVERSE: set AUTO_PLAY to false and deploy.
 const AUTO_PLAY = true;
+// Declare victory and Game decided (manager, Dec 19 2026). Declare: the player on lead whose own cards (Khul bid winner:
+// both his hands) surely win every trick the team still needs (declare.js) gets a Declare button; the other team's real
+// players Allow or Don't allow (bots allow; silence = allow). Game decided: last hand of a Quick/Normal game, once even
+// the best result can't bring the losing team level, every real player is asked End game / Keep playing (silence = end).
+// VOTE_MS: time to answer both (manager: start with 10s, shorten if it feels too long). TO REVERSE: DECLARE / GAME_DECIDED = false.
+const DECLARE = true, GAME_DECIDED = true, VOTE_MS = 10000;
 const KAKA_CHANCE = 0.5; // Kaka sits in about half the games (at closed testers' tables)
 const KHUL_EXPERTS = 'Khul is for expert players. Unlock Joker mode to play it.';
 const HIDE_AWAY_MS = 10000, AWAY_SWAP_MS = +process.env.RB_AWAY_SWAP_MS || 180000; // away after 10s out of the app; seat to the waiting list after 3 min away
@@ -130,6 +137,7 @@ class Table {
     if (p && !stillHere) {
       p.connected = false;
       if (p.seat != null && this.pending && this.pending.seat === p.seat) this.pending.timeoutSoon();
+      if (this.voting) this.voting.check(); // a voter left: the others decide
       if (c.pid === this.hostId) this.passHost();
     }
     this.broadcast();
@@ -294,6 +302,7 @@ class Table {
       if (p.away) return null;
       p.away = why; p.awaySince = Date.now(); p.missed = 0;
       if (this.pending && this.ctrl(this.pending.seat) === p.seat) this.pending.timeoutSoon();
+      if (this.voting) this.voting.check(); // an away player counts as agreeing
     } else {
       if (!p.away) return null;
       p.away = null; p.missed = 0;
@@ -471,6 +480,14 @@ class Table {
       jokers: G.joker ? { total: G.n === 4 ? 1 : 2, used: G.played.filter(isJ).length + (G.stuckJ || 0) } : null, // Joker lights on the table (Dec 17 2026)
     });
     if (this.pending && me >= 0 && this.ctrl(this.pending.seat) === me) v.ask = this.pending.seat === me ? this.pending.askView : { ...this.pending.askView, open: true };
+    // Declare victory / Game decided boxes (everyone sees them; the seats asked get the buttons)
+    const V = this.voting, voteView = (need, kind) => {
+      const live = V && V.kind === kind;
+      return { need: need.map(s => ({ seat: rot(s), name: this.seats[s].name, yes: live ? V.yes.has(s) : false })),
+        mine: !!(live && me >= 0 && need.includes(me) && !V.yes.has(me)), left: live ? Math.max(0, V.until - Date.now()) : 0, total: VOTE_MS * SPEED };
+    };
+    if (G.decl) { const D = G.decl; v.decl = { seat: rot(D.by), team: rotTeam(D.team), k: D.k, kind: D.kind, cards: D.win, no: D.no != null ? this.fmt(`{n${D.no}}`, me) : null, ok: !!D.ok, ...voteView(D.need, 'decl') }; }
+    if (G.gd) { const D = G.gd; v.gd = { lead: rotTeam(D.lead), d: D.d, max: D.max, how: D.how, v: D.v, bidTeam: rotTeam(D.bidTeam), no: D.no != null ? this.fmt(`{n${D.no}}`, me) : null, ...voteView(D.need, 'end') }; }
     if (G.result) v.result = this.resultView(G.result, me, base);
     return v;
   }
@@ -479,7 +496,8 @@ class Table {
     return {
       title: this.fmt(R.title, me), winner: rotTeam(R.winner), pts: R.pts, contract: R.contract, bidder: this.fmt(`{n${R.bidSeat}}`, me),
       tricks: [R.tricks[base % 2], R.tricks[1 - base % 2]], next: R.next != null ? this.fmt(`{n${R.next}}`, me) : null,
-      kind: R.kind, all13: !!R.all13, replay: R.replay || null, replays: R.over ? (this.replays || []).map(x => ({ ...x, winner: rotTeam(x.winner) })) : null, over: R.over, byLimit: !!R.byLimit, deciderNext: !!R.deciderNext, endsAt: R.endsAt ? Math.max(0, R.endsAt - Date.now()) : 0, handNo: R.handNo,
+      kind: R.kind, all13: !!R.all13, replay: R.replay || null,
+      declared: R.declared ? { by: this.fmt(`{n${R.declared.seat}}`, me), you: R.declared.seat === me, k: R.declared.k, allowed: R.declared.allowed, cards: R.declared.cards } : null, decided: R.decided || null, replays: R.over ? (this.replays || []).map(x => ({ ...x, winner: rotTeam(x.winner) })) : null, over: R.over, byLimit: !!R.byLimit, deciderNext: !!R.deciderNext, endsAt: R.endsAt ? Math.max(0, R.endsAt - Date.now()) : 0, handNo: R.handNo,
     };
   }
   broadcast() {
@@ -531,7 +549,7 @@ class Table {
     const ms = this.khul ? Math.max(rule.ms[kind] || 0, KHUL_MS[kind] || 0) : rule.ms[kind];
     G.deadline = guided ? 0 : Date.now() + ms; // guided practice: no turn timer
     if (guided) { try { askView = { ...askView, hint: this.coachHint(seat, kind) }; } catch (e) { console.error('coach', e); } }
-    const auto = kind === 'play' ? this.autoPick(seat, cs) : null; // can't win: play the lowest card for them (only they see it)
+    const auto = kind === 'play' && !askView.declare ? this.autoPick(seat, cs) : null; // can't win: play the lowest card for them (only they see it); not while Declare is offered
     if (auto) askView = { ...askView, auto: auto.id };
     return new Promise((resolve, reject) => {
       let done = false;
@@ -559,6 +577,135 @@ class Table {
     if (!this.pending || this.ctrl(this.pending.seat) !== p.seat || this.pending.kind !== kind) return 'Not your turn';
     this.touch();
     return this.pending.submit(value);
+  }
+
+  // ---------- Declare victory / Game decided (manager, Dec 19 2026) ----------
+  // A vote: the seats asked answer yes / no; one no stops it; silence, leaving or going away counts as yes.
+  vote(kind, seats) {
+    return new Promise((resolve, reject) => {
+      const V = { kind, need: seats.slice(), yes: new Set(), done: false, until: Date.now() + VOTE_MS * SPEED };
+      const finish = (ok, no) => { if (V.done) return; V.done = true; clearTimeout(V.t); this.voting = null; if (!this.alive) reject(new Abort()); else resolve({ ok, no }); };
+      V.t = setTimeout(() => finish(true, null), VOTE_MS * SPEED);
+      V.check = () => { if (!V.done && V.need.every(s => V.yes.has(s) || !this.isHuman(s))) finish(true, null); };
+      V.answer = (seat, yes) => {
+        if (V.done || !V.need.includes(seat) || V.yes.has(seat)) return 'Nothing to answer';
+        if (!yes) { finish(false, seat); return null; }
+        V.yes.add(seat); V.check(); if (!V.done) this.broadcast(); return null;
+      };
+      V.abort = () => { V.done = true; clearTimeout(V.t); this.voting = null; reject(new Abort()); };
+      this.voting = V;
+    });
+  }
+  voteAnswer(pid, yes) {
+    const p = this.players.get(pid);
+    if (!p || p.seat == null) return 'You are not seated';
+    if (!this.voting) return 'Nothing to answer';
+    this.touch();
+    return this.voting.answer(p.seat, !!yes);
+  }
+  // The leader's Declare offer: the tricks still needed, won one after another, judged only from what the player sees
+  declareOffer(leader) {
+    const G = this.G;
+    if (!DECLARE || !G || G.phase !== 'play' || G.trick.length || !G.bid || !G.trump || this.guidedOn()) return null;
+    const team = leader % 2, bt = G.bid.seat % 2, ot = 1 - bt, v = this.need(), tw = G.tricksWon;
+    if (G.declNo && G.declNo[team]) return null; // the other team said no this hand
+    if (this.khul && G.go) return null; // Khul: already going for all 13
+    let ctrlSeats = [leader], adv = [];
+    if (this.khul && G.dummy != null) { if (team === bt) ctrlSeats = [G.bid.seat, G.dummy]; else adv = [G.dummy]; }
+    const known = new Set([...ctrlSeats, ...adv]);
+    const unknown = [...Array(G.n).keys()].filter(s => !known.has(s));
+    const hands = {}, sizes = {};
+    for (const s of known) hands[s] = G.players[s].hand;
+    for (const s of unknown) sizes[s] = G.players[s].hand.length;
+    const pool = unknown.flatMap(s => G.players[s].hand);
+    const tries = [];
+    if (team === bt) {
+      if (this.khul && tw[ot] === 0 && G.lock == null) tries.push({ k: 13 - tw[bt], kind: 'all13' });
+      tries.push({ k: v - tw[bt], kind: tw[ot] === 0 ? 'sweep' : 'made' });
+    } else tries.push({ k: 14 - v - tw[ot], kind: !this.khul && tw[bt] === 0 ? 'whitewash' : 'broken' });
+    for (const t of tries) {
+      if (t.k < 2) continue; // one trick left: just play it
+      const res = DECL.plan({ n: G.n, trump: G.trump, hands, ctrl: ctrlSeats, adv, unknown, sizes, pool, lead: leader, k: t.k });
+      if (res) return { ...t, team, seat: leader, by: this.ctrl(leader), win: res.win, moves: res.moves, ctrlSeats, adv };
+    }
+    return null;
+  }
+  // Declared: show the cards to everyone, the other team's real players allow it (or not)
+  async declareRun(o) {
+    const G = this.G;
+    const voters = this.seats.map((_, i) => i).filter(i => i % 2 !== o.team && this.isHuman(i));
+    G.active = -1; G.deadline = 0;
+    G.decl = { ...o, need: voters, no: null, ok: false };
+    this.log(`{v${o.by}:declare:declares} victory`);
+    G.main = `{n${o.by}} declares victory`;
+    this.broadcast(); this.fx('declare', { seat: o.by });
+    let r = { ok: true, no: null };
+    if (voters.length) r = await this.vote('decl', voters);
+    else await this.sleep(2200 * SPEED); // only bots on the other team: they allow (the cards stay up a moment)
+    if (!r.ok) {
+      G.declNo = { ...(G.declNo || {}), [o.team]: true };
+      G.decl.no = r.no; this.log(`{v${r.no}:don't:doesn't} allow it. Play on`);
+      G.main = `{n${r.no}} didn't allow it. Play on`;
+      this.broadcast(); await this.sleep(1800 * SPEED);
+      G.decl = null; this.broadcast();
+      return false;
+    }
+    G.decl.ok = true; this.broadcast();
+    await this.sleep(1200 * SPEED);
+    const allowed = voters.filter(s => this.seats[s] && !this.seats[s].bot).map(s => this.seats[s].name);
+    G.tricksWon[o.team] += o.k; G.players[o.seat].tricks += o.k;
+    G.declared = { seat: o.by, k: o.k, allowed, cards: o.win };
+    this.rec({ t: 'c', s: o.by, k: o.k, team: o.team, kd: o.kind, c: o.win.map(c => [c.id, c.s, c.r]) }); // replays show the declare
+    G.decl = null;
+    return true;
+  }
+  // Game decided: last hand of a game with a hand limit, and even the losing team's best result can't bring them level
+  gameDecided() {
+    const G = this.G;
+    if (!GAME_DECIDED || !G || !this.limit || G.handNo < this.limit || !G.score || G.gdAsked || G.phase !== 'play' || !G.bid) return null;
+    const lead = G.score > 0 ? 0 : 1, trail = 1 - lead, d = Math.abs(G.score), bt = G.bid.seat % 2, v = G.bid.value, tw = G.tricksWon;
+    let max, how;
+    if (trail === bt) {
+      if (tw[1 - bt] === 0) { max = this.khul ? 52 : 2 * v; how = this.khul ? 'all13' : 'sweep'; }
+      else { max = v; how = 'made'; }
+    } else if (!this.khul && tw[bt] === 0) { max = 4 * v; how = 'whitewash'; }
+    else { max = 2 * v; how = 'broken'; }
+    return max < d ? { lead, d, max, how, v, bidTeam: bt } : null; // equal = level = a decider hand, so not decided
+  }
+  async gameDecidedCheck() {
+    const G = this.G, gd = this.gameDecided();
+    if (!gd) return false;
+    const voters = this.seats.map((_, i) => i).filter(i => this.isHuman(i));
+    G.active = -1; G.deadline = 0;
+    G.gd = { ...gd, need: voters, no: null };
+    G.main = 'Game decided';
+    this.broadcast(); this.fx('decided', {});
+    let r = { ok: true, no: null };
+    if (voters.length) r = await this.vote('end', voters);
+    else await this.sleep(2200 * SPEED);
+    if (r.ok) return true;
+    G.gdAsked = true; G.gd.no = r.no;
+    G.main = `{n${r.no}} wants to keep playing`;
+    this.broadcast(); await this.sleep(1800 * SPEED);
+    G.gd = null; this.broadcast();
+    return false;
+  }
+  endDecided() {
+    const G = this.G, gd = G.gd, L = gd.lead;
+    G.phase = 'done'; G.trick = []; G.leadSuit = null; G.active = -1; G.deadline = 0;
+    const title = `Game decided. {t${L}} won the game`;
+    G.main = title;
+    G.result = { title, winner: L, pts: 0, kind: 'decided', all13: false, contract: `${G.bid.value} ${SYM[G.trump]}`, bidSeat: G.bid.seat, tricks: G.tricksWon.slice(), next: null, over: true,
+      byLimit: true, deciderNext: false, endsAt: 0, handNo: G.handNo, decided: { d: gd.d, max: gd.max, how: gd.how } };
+    G.over = { winner: L }; this.phase = 'over'; G.gd = null;
+    this.log(`Game decided. {tl${L}} win`);
+    if (this.onGameDecided) { try { this.onGameDecided(L); } catch (e) { console.error('decided', e); } }
+    if (this.onHandEnd) {
+      const seats = this.seats.map((st, i) => ({ seat: i, pid: !st.bot && st.pid ? st.pid : null, team: i % 2 }));
+      try { this.onHandEnd({ seats, winner: L, kind: 'decided', bidSeat: G.bid.seat, over: true, gameWinner: L, n: this.n, decided: true }); } catch (e) { console.error('progress', e); }
+    }
+    this.broadcast(); this.fx('handEnd', { team: L, kind: 'decided', over: true, gameWinner: L });
+    return true;
   }
 
   // ---------- game lifecycle ----------
@@ -595,6 +742,7 @@ class Table {
     this.setHold(false);
     if (this.abortWait) this.abortWait();
     if (this.pending) this.pending.abort();
+    if (this.voting) this.voting.abort();
     if (this.waitNext) this.waitNext();
   }
 
@@ -1320,6 +1468,7 @@ class Table {
     const G = this.G; let leader = G.bid.seat; const bt = G.bid.seat % 2, v = this.need();
     for (let t = 0; t < 13; t++) {
       G.trick = []; G.leadSuit = null;
+      if (await this.gameDecidedCheck()) return 'decided'; // last hand: the losing team can't catch up any more
       const lh = G.players[leader].hand;
       if (lh.length && lh.every(isJ)) {
         const ot = 1 - leader % 2, left = lh.length;
@@ -1331,14 +1480,26 @@ class Table {
         await this.sleep(2200 * SPEED);
         break;
       }
+      // Declare victory: the leader's own cards win every trick still needed. Bots (and players away) declare by themselves.
+      let offer = this.declareOffer(leader), declared = false;
+      if (offer && !this.isHuman(offer.by)) { await this.sleep(PACE.bot); declared = await this.declareRun(offer); offer = null; }
+      if (declared) break;
       for (let k = 0; k < G.n; k++) {
         const seat = (leader + k) % G.n;
         G.main = `Waiting for {n${seat}} to play`;
         const legal = this.legalCards(G.players[seat].hand);
         const ids = legal.map(c => c.id);
-        const cardId = await this.ask(seat, 'play', { kind: 'play', legal: ids }, () => this.kakaPlay(seat).id, id => ids.includes(id));
+        const off = k === 0 ? offer : null;
+        let cardId = await this.ask(seat, 'play', { kind: 'play', legal: ids, ...(off ? { declare: { k: off.k, kind: off.kind, cards: off.win.map(c => c.id) } } : {}) },
+          () => this.kakaPlay(seat).id, id => ids.includes(id) || (!!off && id === -1));
+        if (cardId === -1) { // tapped Declare
+          if (await this.declareRun(off)) { declared = true; break; }
+          G.main = `Waiting for {n${seat}} to play`;
+          cardId = await this.ask(seat, 'play', { kind: 'play', legal: ids }, () => this.kakaPlay(seat).id, id => ids.includes(id));
+        }
         this.playCard(seat, G.players[seat].hand.find(c => c.id === cardId));
       }
+      if (declared) break;
       G.active = -1;
       const res = this.trickResult();
       const L = G.trick[0].seat;
@@ -1383,7 +1544,7 @@ class Table {
     const over = Math.abs(G.score) >= TARGET || (limitHit && G.score !== 0);
     if (!over) this.nextDealer();
     G.phase = 'done'; G.main = title;
-    G.result = { title, winner, pts, kind, all13, contract: `${v} ${SYM[G.trump]}`, bidSeat: G.bid.seat, tricks: tw.slice(), next: over ? null : G.dealer, over,
+    G.result = { title, winner, pts, kind, all13, declared: G.declared || null, contract: `${v} ${SYM[G.trump]}`, bidSeat: G.bid.seat, tricks: tw.slice(), next: over ? null : G.dealer, over,
       byLimit: over && Math.abs(G.score) < TARGET, deciderNext: !over && limitHit, endsAt: over ? 0 : Date.now() + HAND_END_MS, handNo: G.handNo };
     if (over) G.over = { winner: G.score > 0 ? 0 : 1 };
     if (G.rec) {
@@ -1477,6 +1638,7 @@ class Table {
       voids: Array.from({ length: G.n }, () => new Set()), returnTo: Array(G.n).fill(null), hist: [], roundTrump: {}, supportSeat: -1, played: [], stuckJ: 0,
       bid: null, trump: null, acts: {}, trick: [], leadSuit: null, tricksWon: [0, 0], round: 0, phase: 'deal', active: -1, log: [], result: null,
       dummy: null, lock: null, go: null, // Khul: open hand seat, the locked sweep, and the bid winner's choice to go for all 13
+      decl: null, declared: null, declNo: null, gd: null, gdAsked: false, // Declare victory / Game decided
     });
     G.players.forEach(p => { p.hand = []; p.tricks = 0; });
     G.deck = shuffle(buildDeck(G.n, G.joker));
@@ -1500,7 +1662,7 @@ class Table {
     G.phase = 'play'; G.acts = {};
     G.main = `{v${G.bid.seat}:lead:leads}`; this.broadcast();
     await this.sleep(500 * SPEED);
-    await this.playTricks();
+    if (await this.playTricks() === 'decided') return this.endDecided();
     return this.endHand();
   }
 }
