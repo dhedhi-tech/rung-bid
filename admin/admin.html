@@ -50,7 +50,20 @@ td.away3{color:#f4a93a;font-weight:700}td.away7{color:#ff6b6b;font-weight:800}td
 .pc-one{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}.pc-one:first-of-type{border-top:0;padding-top:0}
 .pc-name{font-size:18px;font-weight:800}.pc .grid{grid-template-columns:repeat(3,1fr);gap:6px}.pc .tile{padding:8px 10px}.pc .tile b{font-size:19px}.pc .tile span{font-size:12px}
 .pc .x{width:auto;padding:6px 12px;font-size:13px;background:var(--line);color:var(--text)}
-</style></head><body><main id="findMain" hidden style="padding-bottom:0"><form class="find" id="findF" style="margin:0;max-width:none;background:none;border:0;padding:0"><input id="findQ" placeholder="Find a player by name (e.g. Guest 608)" autocomplete="off"><button>Find</button></form></main><main id="app"></main><div id="pcard" hidden></div><main id="repAdmin" hidden></main><main id="stkAdmin" hidden></main>
+.tbls{display:grid;gap:10px}
+.tbl{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:5px;font-size:13.5px}
+.tbl-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}.tbl-top b{font-size:15px}
+.st{font-weight:800;font-size:12.5px;border-radius:6px;padding:1px 7px}.st.play{background:#1f4d36;color:#7fe0ad}.st.wait{background:#4a3b14;color:#f3d38a}.st.over{background:#2b3438;color:#b9c7c7}
+.ttag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px;background:var(--line);color:var(--text);vertical-align:1px}
+.seats{display:flex;flex-wrap:wrap;gap:5px}.seat{border-radius:8px;padding:3px 8px;font-size:12.5px;background:rgba(255,255,255,.06);border-left:3px solid var(--acc)}
+.seat.t1{border-left-color:var(--blue)}.seat.bot{opacity:.6}.seat.off{opacity:.75;text-decoration:line-through dotted}.seat small{color:var(--mute)}
+#pushAdmin{padding-bottom:0}.pushbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.pushbox summary{cursor:pointer;font-weight:700;font-size:15px}.pushbox[open] summary{margin-bottom:8px}
+.pushbox select,.pushbox textarea{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0b1113;color:var(--text);font-size:15px;margin:6px 0;font-family:inherit}
+.pushbox input{margin:6px 0}.pushbox textarea{min-height:64px;resize:vertical}.pushbox label{font-size:13px;color:var(--mute)}
+.pprev{background:#f1f3f4;color:#1f1f1f;border-radius:14px;padding:10px 12px;margin:8px 0;font-size:13px}.pprev b{display:block;font-size:14px}.pprev small{color:#5f6368}
+.pok{color:var(--good);font-size:13px;min-height:18px}
+</style></head><body><main id="findMain" hidden style="padding-bottom:0"><form class="find" id="findF" style="margin:0;max-width:none;background:none;border:0;padding:0"><input id="findQ" placeholder="Find a player by name (e.g. Guest 608)" autocomplete="off"><button>Find</button></form></main><main id="pushAdmin" hidden></main><main id="app"></main><div id="pcard" hidden></div><main id="repAdmin" hidden></main><main id="stkAdmin" hidden></main>
 <script>
 const app = document.getElementById('app');
 let key = ''; try { key = sessionStorage.getItem('adminKey') || ''; } catch (e) {}
@@ -191,8 +204,7 @@ function show(j, warn) {
     <div class="tile"><b>${L.waiting}</b><span>tables waiting to start</span></div>
     <div class="tile live"><b>${num(L.inApp)}</b><span>using the app now</span></div>
   </div>
-  ${(L.waitList || []).length ? `<h2>Tables waiting to start</h2><div class="tw"><table><tr><th>Host</th><th>Table</th><th>Made</th><th>Idle</th><th>Seated</th><th>Online</th></tr>${L.waitList.sort((a, b) => b.ageMin - a.ageMin).map(w =>
-    `<tr><td>${esc(w.host)}${w.hostOnline ? '' : ' <small>(offline)</small>'}${w.inApp ? ' <small>App</small>' : ''}</td><td>${w.n}p ${w.joker ? 'Joker' : 'Classic'}${w.khul ? ' Khul' : ''}${w.pub ? ' · open' : ' · link'}${w.beginner ? ' · 🌱' : ''}</td><td>${w.ageMin} min ago</td><td>${w.idleMin} min</td><td>${w.seated}</td><td>${w.online}</td></tr>`).join('')}</table></div>` : ''}
+  ${tablesHTML(L.tableList)}
   ${sourcesHTML(j.sources)}
   ${firstGamesHTML(j.first)}
   ${playHTML(j.play)}
@@ -259,9 +271,73 @@ function show(j, warn) {
   <div class="tw"><table><tr><th>Name</th><th>Signed up</th><th>Games</th><th>XP</th></tr>
     ${(j.recent || []).map(p => `<tr><td><span data-find="${esc(p.name)}">${esc(p.name)}</span>${appUids.has(p.id) ? ' <span class="apptag">App</span>' : ''}</td><td>${p.created_at ? esc(new Date(p.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</td><td>${num(p.games)}</td><td>${num(p.xp)}</td></tr>`).join('') || '<tr><td colspan="4">No sign-ups yet</td></tr>'}
   </table></div>`;
-  document.getElementById('out').onclick = () => { try { sessionStorage.removeItem('adminKey'); } catch (e) {} key = ''; clearInterval(timer); timer = null; document.getElementById('stkAdmin').hidden = true; document.getElementById('repAdmin').hidden = true; document.getElementById('findMain').hidden = true; stkShown = false; login(); };
+  document.getElementById('out').onclick = () => { try { sessionStorage.removeItem('adminKey'); } catch (e) {} key = ''; clearInterval(timer); timer = null; document.getElementById('stkAdmin').hidden = true; document.getElementById('repAdmin').hidden = true; document.getElementById('findMain').hidden = true; document.getElementById('pushAdmin').hidden = true; stkShown = false; pushShown = false; login(); };
   if (!stkShown) { stkShown = true; stickersAdmin(); }
+  if (!pushShown) { pushShown = true; pushAdmin(); }
   reportsAdmin();
+}
+// ---- Tables now (manager, Dec 19 2026): every table, private or public: who made it, who is in it, what it is doing ----
+const SUITS = { S: '♠', H: '♥', D: '♦', C: '♣' };
+function tablesHTML(T) {
+  if (!T) return '';
+  if (!T.length) return '<h2>Tables now</h2><p class="sub">No tables open right now.</p>';
+  const rank = t => t.phase === 'game' ? 0 : t.phase === 'lobby' ? 1 : 2, real = t => t.seats.filter(s => !s.bot).length;
+  const L = [...T].sort((a, b) => rank(a) - rank(b) || real(b) - real(a) || a.ageMin - b.ageMin);
+  const len = l => l === 6 ? 'Quick' : l === 10 ? 'Normal' : 'Full';
+  const team = k => k ? 'Blue' : 'Orange';
+  const one = t => {
+    const h = t.hand, kind = t.practice ? 'Practice' : t.pub ? 'Open' : 'Link only';
+    const st = t.phase === 'game' ? `<span class="st play">Playing · hand ${h ? h.no : '?'}${t.limit ? ' of ' + t.limit : ''}${h && h.phase === 'bid' ? ' · bidding' : h && h.phase === 'done' ? ' · hand result' : ''}</span>`
+      : t.phase === 'lobby' ? '<span class="st wait">Waiting to start</span>' : '<span class="st over">Game over</span>';
+    const maker = t.maker ? `<span data-find="${esc(t.maker.name)}">${esc(t.maker.name)}</span>${t.maker.app ? ' <span class="apptag">App</span>' : ''}` : esc(t.host);
+    const hostNow = t.maker && t.host !== t.maker.name ? ` · host now ${esc(t.host)}` : '';
+    const play = h && h.bid ? `<div class="sub">Bid: ${esc(h.bid.name)} ${h.bid.v}${SUITS[h.trump] || ''} (${team(h.bid.team)}) · tricks Orange ${h.tricks[0]}, Blue ${h.tricks[1]} · ${h.score > 0 ? 'Orange ahead by ' + h.score : h.score < 0 ? 'Blue ahead by ' + (-h.score) : 'score level'}</div>`
+      : h ? `<div class="sub">${h.score > 0 ? 'Orange ahead by ' + h.score : h.score < 0 ? 'Blue ahead by ' + (-h.score) : 'Score level'}</div>` : '';
+    const seat = s => s.bot ? `<span class="seat bot${s.team ? ' t1' : ''}">${esc(s.name)} <small>bot</small></span>`
+      : `<span class="seat${s.team ? ' t1' : ''}${s.online ? '' : ' off'}"><span data-find="${esc(s.name)}">${esc(s.name)}</span>${s.app ? ' <small>App</small>' : ''}${s.signed ? ' <small>✔</small>' : ''}${!s.online ? ' <small>offline</small>' : s.away ? ' <small>💤 away</small>' : ''}</span>`;
+    const w = t.watchers.length ? `<div class="sub">Watching: ${t.watchers.map(x => esc(x.name) + (x.app ? ' (App)' : '')).join(', ')}${t.waiting ? ' · ' + t.waiting + ' waiting for a seat' : ''}</div>` : '';
+    return `<div class="tbl"><div class="tbl-top"><b>${t.n} players ${t.joker ? 'Joker' : 'Classic'}${t.khul ? ' Khul' : ''} · ${len(t.limit)}<span class="ttag">${kind}</span>${t.beginner ? '<span class="ttag">🌱 Beginner</span>' : ''}</b>${st}</div>
+      <div class="sub">Made by ${maker}${hostNow} · ${t.ageMin} min ago · last move ${t.idleMin} min ago · code ${esc(t.code)}</div>${play}
+      <div class="seats">${t.seats.map(seat).join('')}</div>${w}</div>`;
+  };
+  const games = T.filter(t => t.phase === 'game'), realIn = T.reduce((a, t) => a + real(t), 0);
+  return `<h2>Tables now (${T.length})</h2><div class="sub" style="margin:-4px 0 8px">${games.length} playing · ${T.length - games.length} not playing · ${realIn} real player${realIn === 1 ? '' : 's'} seated. Orange / Blue = the two teams. ✔ = Google account.</div><div class="tbls">${L.map(one).join('')}</div>`;
+}
+// ---- Send a notification by hand (manager, Dec 19 2026) ----
+let pushShown = false;
+async function pushAdmin(msg, ok) {
+  const box = document.getElementById('pushAdmin'); box.hidden = false;
+  const wasOpen = !!(box.querySelector('details') || {}).open, keep = id => (document.getElementById(id) || {}).value;
+  const title = keep('pTitle') ?? '🪙 Aap ke daily coins tayyar hain', body = keep('pBody') ?? 'Aaj ek quick baazi ho jaye? Bots ya doston ke saath.', to = keep('pTo') || '';
+  let j = { list: [] };
+  try { const r = await fetch('/admin/push', { headers: { 'x-admin-key': key } }); j = await r.json(); } catch (e) { j = { list: [], error: 'Could not reach the server' }; }
+  const L = j.list || [];
+  box.innerHTML = `<details class="pushbox"${wasOpen || msg || ok ? ' open' : ''}><summary>🔔 Send a notification</summary>
+    <div class="sub">Goes to players whose Patta Party app has notifications allowed (${L.length} phone${L.length === 1 ? '' : 's'}). It shows when their app is closed or in the background, not while it is open. Tapping it opens the app.</div>
+    ${j.on === false ? '<div class="note">Notifications are not set up on the server (FCM_SA_KEY on Render).</div>' : ''}${j.error ? `<div class="note">${esc(j.error)}</div>` : ''}
+    <label for="pTo">Send to</label>
+    <select id="pTo"><option value="">Choose…</option><option value="all">Everyone with notifications on (${L.length} phone${L.length === 1 ? '' : 's'})</option>
+      <optgroup label="One player">${L.map(p => `<option value="${esc(p.pid)}">${esc(p.name)}${p.signed ? ' ✔' : ' (guest)'} · opened ${esc(agoT(p.last_seen))}</option>`).join('')}</optgroup></select>
+    <label for="pTitle">Title</label><input id="pTitle" maxlength="80" value="${esc(title)}">
+    <label for="pBody">Message</label><textarea id="pBody" maxlength="240">${esc(body)}</textarea>
+    <div class="pprev"><small>Patta Party · now</small><b id="pvT"></b><span id="pvB"></span></div>
+    <button id="pSend">Send</button><div class="pok">${esc(ok || '')}</div><div class="err" id="pErr">${esc(msg || '')}</div></details>`;
+  const $ = id => document.getElementById(id), btn = $('pSend');
+  $('pTo').value = to && [...$('pTo').options].some(o => o.value === to) ? to : '';
+  const prev = () => { $('pvT').textContent = $('pTitle').value; $('pvB').textContent = $('pBody').value; btn.dataset.sure = ''; btn.textContent = 'Send'; };
+  ['pTitle', 'pBody', 'pTo'].forEach(id => $(id).oninput = prev); $('pTo').onchange = prev; prev();
+  btn.onclick = async () => {
+    const dest = $('pTo').value, t = $('pTitle').value.trim(), b = $('pBody').value.trim();
+    if (!dest) return ($('pErr').textContent = 'Choose who gets it');
+    if (!t || !b) return ($('pErr').textContent = 'Write a title and a message');
+    if (dest === 'all' && btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = `Send to all ${L.length} phones? Tap again`; return; }
+    btn.disabled = true; btn.textContent = 'Sending…'; $('pErr').textContent = '';
+    let r, k = {};
+    try { r = await fetch('/admin/push', { method: 'POST', headers: { 'x-admin-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ to: dest === 'all' ? 'all' : [dest], title: t, body: b }) }); k = await r.json().catch(() => ({})); } catch (e) { k = { error: 'Could not reach the server' }; }
+    if (!r || !r.ok || k.error) return pushAdmin(k.error || 'Could not send');
+    const extra = [k.gone ? `${k.gone} phone${k.gone === 1 ? '' : 's'} no longer had the app (removed from the list)` : '', k.failed ? `${k.failed} failed (see Render logs)` : ''].filter(Boolean).join(' · ');
+    pushAdmin(k.sent ? '' : 'Nothing was sent' + (extra ? ': ' + extra : ''), k.sent ? `✔ Sent to ${k.sent} of ${k.of} phone${k.of === 1 ? '' : 's'}${extra ? ' · ' + extra : ''}` : '');
+  };
 }
 // ---- player reports (Report button on a player's card in the game) ----
 async function reportsAdmin() {

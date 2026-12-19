@@ -351,6 +351,7 @@ io.on('connection', socket => {
     const khul = !!(opts && opts.khul) && !guided && n === 4 && skillOf(pid) >= 2;
     const t = new Table(code, { n, khul, joker: !!(opts && opts.joker) && (skillOf(pid) >= 2 || (skillOf(pid) >= 1 && !(opts && opts.pub))), hostId: pid, limit: opts && Number(opts.limit), pub: !!(opts && opts.pub) && !guided, swap: !!(opts && opts.swap) && !guided, region: opts && ['pk', 'in', 'bd'].includes(opts.region) ? opts.region : 'pk' }, io);
     t.guided = guided;
+    t.maker = { name: String(name || '').slice(0, 20), app: !!socket.data.app, signed: pidAuth.has(pid) }; // admin Tables now: who made it
     t.beginnerTable = isBeginner(pid); // made by a beginner: only these show in a beginner's Open tables list
     // A new player's very first game: record how far they get (admin "First games")
     if (opts && opts.first) {
@@ -687,6 +688,23 @@ io.on('connection', socket => {
 });
 
 // ---- private admin page: set ADMIN_PASS on Render, then open /admin ----
+// Admin "Tables now" (manager, Dec 19 2026): every table, private or public, who made it, who is in it and what it is doing
+function adminTable(t, now) {
+  const inApp = pid => [...t.clients.values()].some(c => c.pid === pid && c.socket.data.app);
+  const seats = t.seats.map((s, i) => {
+    if (s.bot || !s.pid) return { name: s.name, bot: true, team: i % 2 };
+    const p = t.players.get(s.pid) || {};
+    return { name: s.name, team: i % 2, online: !!p.connected, away: !!p.away, app: inApp(s.pid), signed: pidAuth.has(s.pid) };
+  });
+  const watchers = [...t.players.entries()].filter(([, p]) => p.seat == null && p.connected).map(([pid, p]) => ({ name: p.name, app: inApp(pid) }));
+  const G = t.G, host = t.players.get(t.hostId);
+  let hand = null;
+  if (t.phase === 'game' && G) hand = { no: G.handNo, phase: G.phase, score: G.score || 0, trump: G.trump || null, tricks: G.tricksWon || [0, 0],
+    bid: G.bid ? { name: (t.seats[G.bid.seat] || {}).name || '?', v: G.bid.value, team: G.bid.seat % 2 } : null };
+  return { code: t.code, n: t.n, joker: t.joker, khul: !!t.khul, limit: t.limit, pub: t.pub, practice: !!t.guided, beginner: !!t.beginnerTable,
+    phase: t.phase, hand, maker: t.maker || null, host: host ? host.name : '?', hostOnline: !!(host && host.connected), seats, watchers, waiting: t.waitList.length,
+    ageMin: Math.round((now - (t.createdAt || now)) / 60000), idleMin: Math.round((now - t.lastActive) / 60000) };
+}
 const adminHtml = fs.readFileSync(path.join(__dirname, 'admin', 'admin.html'), 'utf8');
 const adminFails = new Map(); // ip -> { n, at }
 function adminOk(req) {
@@ -720,6 +738,7 @@ app.get('/admin/data', async (req, res) => {
         ageMin: Math.round((now - (t.createdAt || now)) / 60000), idleMin: Math.round((now - t.lastActive) / 60000) });
     }
   }
+  live.tableList = [...tables.values()].map(t => adminTable(t, Date.now()));
   const play = await Promise.race([P.report(), new Promise(r => setTimeout(() => r({ loading: true }), 8000))]).catch(e => ({ error: e.message }));
   try { res.json({ live, play, ...(await S.report()), today: S.dayOf() }); }
   catch (e) { console.error('admin report', e.message); res.json({ live, daily: [], top: [], accounts: 0, today: S.dayOf(), error: 'Saved stats could not load. Did you run supabase-stats.sql in Supabase?' }); }
@@ -755,6 +774,24 @@ app.get('/admin/player', async (req, res) => {
     res.json({ list: list.map((r, i) => ({ ...r, level: A.levelOf(r.xp || 0), last: games[i] })) });
   }
   catch (e) { console.error('admin player', e.message); res.json({ list: [], error: 'Could not search players' }); }
+});
+// Send a notification by hand from the admin page (manager, Dec 19 2026): to chosen phones or to everyone with notifications on
+app.get('/admin/push', async (req, res) => {
+  if (!adminGate(req, res)) return;
+  try { res.json({ on: PUSH.enabled(), list: await PUSH.phones() }); }
+  catch (e) { console.error('admin push list', e.message); res.json({ on: PUSH.enabled(), list: [], error: 'Could not load the phones. Did you run supabase-push.sql in Supabase?' }); }
+});
+app.post('/admin/push', express.json({ limit: '20kb' }), async (req, res) => {
+  if (!adminGate(req, res)) return;
+  const b = req.body || {}, title = String(b.title || '').trim().slice(0, 80), body = String(b.body || '').trim().slice(0, 240);
+  if (!title || !body) return res.status(400).json({ error: 'Write a title and a message' });
+  const to = b.to === 'all' ? 'all' : Array.isArray(b.to) ? [...new Set(b.to.map(cleanPid).filter(Boolean))].slice(0, 200) : [];
+  if (to !== 'all' && !to.length) return res.status(400).json({ error: 'Choose who gets it' });
+  try {
+    const r = await PUSH.sendNow(to, { title, body, url: 'https://www.pattaparty.com/' });
+    if (!r.error) console.log(`[push] admin sent "${title}" to ${to === 'all' ? 'everyone' : to.length + ' phone(s)'}: ${r.sent} sent of ${r.of}`);
+    res.status(r.error ? 503 : 200).json(r);
+  } catch (e) { console.error('admin push', e.message); res.status(500).json({ error: 'Could not send. ' + e.message }); }
 });
 app.get('/admin/reports', async (req, res) => {
   if (!adminGate(req, res)) return;

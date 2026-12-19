@@ -106,4 +106,35 @@ async function reminders() {
 }
 setInterval(() => reminders().catch(e => console.error('push reminders', e.message)), 10 * 60 * 1000).unref();
 
-module.exports = { enabled, reachable, saveToken, linkUid, seen, invite, reminders, sendOne };
+// ---- admin page (manager, Dec 19 2026): phones with notifications on, and a notification sent by hand ----
+async function phones() {
+  if (!S.enabled) return [];
+  const rows = (await S.sb('/rest/v1/push_tokens?select=pid,uid,last_seen,last_push&order=last_seen.desc&limit=2000')).data || [];
+  if (!rows.length) return [];
+  // Names: the Google account's name, else the guest profile's, else the last typed name
+  const ids = a => [...new Set(a.filter(Boolean))].map(encodeURIComponent).join(',');
+  const uids = ids(rows.map(r => r.uid)), pids = ids(rows.map(r => r.pid));
+  const [acc, gst, typed] = await Promise.all([
+    uids ? S.sb(`/rest/v1/profiles?select=id,name&id=in.(${uids})`).catch(() => ({ data: [] })) : { data: [] },
+    S.sb(`/rest/v1/guest_profiles?select=id,name&id=in.(${pids})`).catch(() => ({ data: [] })),
+    S.sb(`/rest/v1/player_days?select=pid,name,day&pid=in.(${pids})&name=not.is.null&order=day.desc&limit=5000`).catch(() => ({ data: [] })),
+  ]);
+  const an = new Map((acc.data || []).map(r => [r.id, r.name])), gn = new Map((gst.data || []).map(r => [r.id, r.name])), tn = new Map();
+  for (const r of typed.data || []) if (!tn.has(r.pid)) tn.set(r.pid, r.name);
+  return rows.map(r => ({ pid: r.pid, name: (r.uid && an.get(r.uid)) || gn.get(r.pid) || tn.get(r.pid) || 'Guest', signed: !!r.uid, last_seen: r.last_seen, last_push: r.last_push }));
+}
+// to: 'all' or a list of phone ids. Returns { sent, gone, failed, of } or { error }
+async function sendNow(to, msg) {
+  if (!S.enabled) return { error: 'Supabase is not connected' };
+  if (!key()) return { error: 'Notifications are not set up on the server (FCM_SA_KEY on Render).' };
+  const only = to === 'all' ? '' : `&pid=in.(${to.map(encodeURIComponent).join(',')})`;
+  const rows = (await S.sb(`/rest/v1/push_tokens?select=pid,token${only}&limit=5000`)).data || [];
+  let sent = 0, gone = 0, failed = 0;
+  for (const r of rows) {
+    const res = await sendOne(r.token, msg);
+    if (res === 'ok') sent++; else if (res === 'gone') { gone++; drop(r.pid); } else failed++;
+  }
+  return { sent, gone, failed, of: rows.length };
+}
+
+module.exports = { enabled, reachable, saveToken, linkUid, seen, invite, reminders, sendOne, phones, sendNow };
