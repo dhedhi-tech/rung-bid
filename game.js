@@ -594,6 +594,7 @@ class Table {
       };
       V.abort = () => { V.done = true; clearTimeout(V.t); this.voting = null; reject(new Abort()); };
       this.voting = V;
+      this.broadcast(); // the box was drawn before the vote opened: send it again so the players asked get their buttons
     });
   }
   voteAnswer(pid, yes) {
