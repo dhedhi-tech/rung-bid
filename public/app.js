@@ -502,6 +502,11 @@ function closeModal() { modalKind = null; $('modal').hidden = true; }
 
 /* ---------- welcome screen ---------- */
 let pushHomeTried = false; // notifications asked on the home screen this session (pushAskHome)
+// Update popup (appUpdateCheck): APP_LATEST = the Play version code of the newest app, set ONLY once Play shows that release
+// live, else "Update" opens a Play page with nothing to update. 0 = off. APP_NEW = one line of what's new, English and Urdu.
+const APP_LATEST = 0;
+const APP_NEW = ['Get a notification when friends invite you to play', 'دوست کھیلنے بلائیں تو نوٹیفیکیشن ملے گا'];
+let updTried = false;
 function homeScreen(err) { welcomeScreen(err); }
 function welcomeScreen(err) {
   closeModal();
@@ -528,7 +533,7 @@ function welcomeScreen(err) {
     $('wFriends').onclick = () => createSheet(false);
     $('wKnow').onclick = () => { store.set('rb-started', '1'); store.set('rb-first', 'done'); setSkill(1); welcomeScreen(); };
     renderChip();
-    pushAskHome();
+    appUpdateCheck(); pushAskHome(); // the update popup comes first; the notification card waits if it is open
     return;
   }
   w.innerHTML = `<div class="wtop"><div id="wChip"></div></div>
@@ -558,7 +563,7 @@ function welcomeScreen(err) {
   $('wGames').onclick = myGamesSheet;
   renderChip();
   loadRooms();
-  pushAskHome();
+  appUpdateCheck(); pushAskHome(); // the update popup comes first; the notification card waits if it is open
 }
 function setSkill(k) {
   if (k <= mySkill()) return;
@@ -1411,6 +1416,7 @@ function resultScreen() {
     const team = overTeam(); // captured once, when the game ends
     const trophy = TROPHY;
     const overKey = S.code + ':' + S.handNo + ':' + S.score;
+    pushCountHand(R);
     if (me0()) maybeAskReview(overKey, iWon); // counts the game first; Google's window opens 2s later
     const rate = rateBoxOn(overKey, iWon);
     openModal('over', `<div class="over-hero ${iWon ? 'win' : me0() ? 'lose' : ''}"><div class="trophy">${trophy}</div>
@@ -1442,14 +1448,16 @@ function resultScreen() {
     return;
   }
   resultAt = Date.now() + (R.endsAt || 0);
-  openModal('result', `<div class="eyebrow">Hand ${R.handNo} result</div><h2 class="${good}">${colourNames(R.title)}</h2>${grid}${levelUpHTML()}
+  pushCountHand(R);
+  const lvl = levelUpHTML(), ng = nudgeHTML(R, false), pg = lvl || ng ? '' : pushAgainHTML(R); // one box at a time
+  openModal('result', `<div class="eyebrow">Hand ${R.handNo} result</div><h2 class="${good}">${colourNames(R.title)}</h2>${grid}${lvl}
     ${R.deciderNext ? '<p><b>Scores are level after the last hand.</b> One decider hand to finish the game.</p>' : ''}
     <p>Next dealer: ${colourNames(R.next || '')}. Next hand in <b class="countdown" data-countdown>${Math.ceil((R.endsAt || 0) / 1000)}</b>s.</p>
     ${featShare(R) ? `<button class="share-win" id="shareFeat">${featShare(R).label}</button>` : ''}
-    ${nudgeHTML(R, false)}
+    ${ng}${pg}
     ${S.isHost ? '<button class="primary" id="nextBtn">Deal now</button>' : ''}`);
   if (featShare(R)) bindShare('shareFeat', featShare(R), featShare(R).label);
-  bindNudge();
+  bindNudge(); bindPushAgain();
   if ($('nextBtn')) $('nextBtn').onclick = () => send('next');
 }
 
@@ -2106,8 +2114,79 @@ let PUSH_TOKEN = null;
 function pushAskOnce() {
   const P = pushPlugin(); if (!P || store.get('rb-push-asked')) return false;
   store.set('rb-push-asked', '1');
-  setTimeout(() => P.requestPermissions().then(r => { if (r && r.receive === 'granted') P.register().catch(() => {}); }).catch(() => {}), 1500);
+  setTimeout(() => P.requestPermissions().then(pushAnswer).catch(() => {}), 1500);
   return true;
+}
+// Android's answer: register, or remember the "no" so the hand result sheet can offer it again later
+function pushAnswer(r) {
+  const P = pushPlugin();
+  if (r && r.receive === 'granted') { if (P) P.register().catch(() => {}); return true; }
+  store.set('rb-push-no', String(+(store.get('rb-push-no') || 0) + 1)); store.set('rb-push-next', String(pushHands() + 5));
+  return false;
+}
+// Asking again (manager, Dec 19 2026): after a "Don't allow", a small box on the hand result sheet offers it again 5 hands later,
+// and 5 hands after that if ignored, at most 3 times. Android allows one more popup after a no; after a second no only phone
+// Settings can turn them on (checkPermissions says 'denied'), which stops the box for good.
+const pushHands = () => +(store.get('rb-hands') || 0);
+let pushHandKey = '', pushAgainKey = '';
+function pushCountHand(R) { // once per hand played in the app
+  if (!NATIVE_APP || S.spectator || !me0()) return;
+  const k = R.replay || (S.code + ':' + R.handNo + ':' + (S.score || 0));
+  if (k === pushHandKey) return;
+  pushHandKey = k; store.set('rb-hands', String(pushHands() + 1));
+}
+function pushAgainHTML(R) {
+  if (!NATIVE_APP || S.spectator || !me0() || !pushPlugin()) return '';
+  if (!+(store.get('rb-push-no') || 0) || +(store.get('rb-push-shown') || 0) >= 3) return '';
+  const k = R.replay || (S.code + ':' + R.handNo);
+  if (pushAgainKey !== k && pushHands() < +(store.get('rb-push-next') || 0)) return '';
+  pushAgainKey = k; // stays on this hand's sheet if it is drawn again
+  return `<div class="push-again" id="pushAgain" hidden><div class="pg-txt"><b>🔔 Know when friends invite you to play</b>
+    <span dir="rtl">جب کوئی دوست کھیلنے بلائے تو اطلاع ملے</span></div><button class="pg-on" id="pgOn">Turn on</button></div>`;
+}
+function bindPushAgain() {
+  const P = pushPlugin(); if (!$('pushAgain') || !P) return;
+  P.checkPermissions().then(r => {
+    const s = r && r.receive;
+    if (s === 'granted') { P.register().catch(() => {}); store.set('rb-push-shown', '3'); return; }
+    if (s !== 'prompt' && s !== 'prompt-with-rationale') { store.set('rb-push-shown', '3'); return; } // Android won't show it any more
+    const box = $('pushAgain'); if (!box) return;
+    box.hidden = false;
+    if (store.get('rb-push-seen') !== pushAgainKey) { // counts once per hand
+      store.set('rb-push-seen', pushAgainKey);
+      store.set('rb-push-shown', String(+(store.get('rb-push-shown') || 0) + 1)); store.set('rb-push-next', String(pushHands() + 5));
+    }
+    $('pgOn').onclick = () => {
+      $('pgOn').disabled = true;
+      P.requestPermissions().then(r2 => {
+        const b = $('pushAgain');
+        if (pushAnswer(r2)) { store.set('rb-push-shown', '3'); if (b) b.innerHTML = '<div class="pg-txt"><b>✓ Notifications are on</b></div>'; }
+        else if (b) b.remove();
+      }).catch(() => { if ($('pgOn')) $('pgOn').disabled = false; });
+    };
+  }).catch(() => {});
+}
+// Update popup (manager, Dec 19 2026): when the app opens on the home screen with a build older than APP_LATEST
+// (APP_LATEST, APP_NEW and updTried are declared above welcomeScreen, which runs before this part of the file). Later = again tomorrow.
+function appUpdateCheck() {
+  const A = capPlugin('App');
+  if (updTried || !NATIVE_APP || !APP_LATEST || !A || !A.getInfo) return;
+  updTried = true;
+  A.getInfo().then(i => {
+    const b = +((i && i.build) || 0);
+    if (!b || b >= APP_LATEST) return;
+    const key = APP_LATEST + ':' + new Date().toDateString();
+    if (store.get('rb-upd-later') === key) return;
+    const w = $('welcome');
+    if (S || tableCode || modalKind || !w || w.hidden) { updTried = false; return; } // left home meanwhile: next time
+    openModal('update', `<div class="push-ask"><div class="pa-bell">🆕</div>
+      <h2>New version of Patta Party</h2><p class="hint pa-ur" dir="rtl">نیا ورژن آ گیا ہے</p>
+      <p class="hint">${esc(APP_NEW[0])}</p><p class="hint pa-ur" dir="rtl">${esc(APP_NEW[1])}</p>
+      <button class="primary" id="upGo">Update now <span class="pa-ok-ur">· اپڈیٹ کریں</span></button>
+      <button class="linkbtn" id="upLater">Later</button></div>`);
+    $('upGo').onclick = () => { closeModal(); window.open(PLAY_PAGE, '_blank'); };
+    $('upLater').onclick = () => { store.set('rb-upd-later', key); closeModal(); };
+  }).catch(() => { updTried = false; });
 }
 // The plugin if Android's popup can still be shown, else null. Android 12 and older: already allowed, so no card, just register.
 function pushPending() {
@@ -2133,7 +2212,7 @@ function pushAsk(then) {
     $('paOk').onclick = () => {
       store.set('rb-push-asked', '1'); closeModal();
       const t = setTimeout(go, 20000); // never leave a new player stuck if Android doesn't answer
-      P.requestPermissions().then(r => { if (r && r.receive === 'granted') P.register().catch(() => {}); }).catch(() => {}).finally(() => { clearTimeout(t); go(); });
+      P.requestPermissions().then(pushAnswer).catch(() => {}).finally(() => { clearTimeout(t); go(); });
     };
   });
 }
