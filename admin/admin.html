@@ -308,7 +308,7 @@ let pushShown = false;
 async function pushAdmin(msg, ok) {
   const box = document.getElementById('pushAdmin'); box.hidden = false;
   const wasOpen = !!(box.querySelector('details') || {}).open, keep = id => (document.getElementById(id) || {}).value;
-  const title = keep('pTitle') ?? '🪙 Aap ke daily coins tayyar hain', body = keep('pBody') ?? 'Aaj ek quick baazi ho jaye? Bots ya doston ke saath.', to = keep('pTo') || '';
+  const title = keep('pTitle') ?? '🃏 Patta Party · ', body = keep('pBody') ?? 'Aaj ek quick baazi ho jaye? Bots ya doston ke saath.', to = keep('pTo') || '';
   let j = { list: [] };
   try { const r = await fetch('/admin/push', { headers: { 'x-admin-key': key } }); j = await r.json(); } catch (e) { j = { list: [], error: 'Could not reach the server' }; }
   const L = j.list || [];
@@ -318,7 +318,7 @@ async function pushAdmin(msg, ok) {
     <label for="pTo">Send to</label>
     <select id="pTo"><option value="">Choose…</option><option value="all">Everyone with notifications on (${L.length} phone${L.length === 1 ? '' : 's'})</option>
       <optgroup label="One player">${L.map(p => `<option value="${esc(p.pid)}">${esc(p.name)}${p.signed ? ' ✔' : ' (guest)'} · opened ${esc(agoT(p.last_seen))}</option>`).join('')}</optgroup></select>
-    <label for="pTitle">Title</label><input id="pTitle" maxlength="80" value="${esc(title)}">
+    <label for="pTitle">Title (start it with "Patta Party" so players know who it is from)</label><input id="pTitle" maxlength="80" value="${esc(title)}">
     <label for="pBody">Message</label><textarea id="pBody" maxlength="240">${esc(body)}</textarea>
     <div class="pprev"><small>Patta Party · now</small><b id="pvT"></b><span id="pvB"></span></div>
     <button id="pSend">Send</button><div class="pok">${esc(ok || '')}</div><div class="err" id="pErr">${esc(msg || '')}</div></details>`;

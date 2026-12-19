@@ -77,14 +77,14 @@ async function invite(uids, from, code, n, joker, khul) {
   try { rows = (await S.sb(`/rest/v1/push_tokens?select=pid,token&uid=in.(${uids.map(encodeURIComponent).join(',')})`)).data || []; } catch (e) { quiet(e); return 0; }
   let sent = 0;
   for (const r of rows) {
-    const res = await sendOne(r.token, { title: `🃏 ${from} invited you to play`, body: `${n} players${khul ? ', Khul' : ''}${joker ? ', Joker' : ''}. Tap to join the table.`, url: 'https://www.pattaparty.com/?t=' + code });
+    const res = await sendOne(r.token, { title: `🃏 Patta Party · ${from} invited you to play`, body: `${n} players${khul ? ', Khul' : ''}${joker ? ', Joker' : ''}. Tap to join the table.`, url: 'https://www.pattaparty.com/?t=' + code });
     if (res === 'ok') sent++; else if (res === 'gone') drop(r.pid);
   }
   return sent;
 }
 
 // ---- come-back reminder, 8 pm Pakistan time ----
-const REMIND = { title: '🪙 Aap ke daily coins tayyar hain', body: 'Aaj ek quick baazi ho jaye? Bots ya doston ke saath.' };
+const REMIND = { title: '🃏 Patta Party · Aap ke daily coins tayyar hain', body: 'Aaj ek quick baazi ho jaye? Bots ya doston ke saath.' };
 let lastRun = '';
 async function reminders() {
   if (!enabled()) return;
