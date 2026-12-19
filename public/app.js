@@ -501,6 +501,7 @@ function openModal(kind, html) { modalKind = kind; $('sheet').innerHTML = html; 
 function closeModal() { modalKind = null; $('modal').hidden = true; }
 
 /* ---------- welcome screen ---------- */
+let pushHomeTried = false; // notifications asked on the home screen this session (pushAskHome)
 function homeScreen(err) { welcomeScreen(err); }
 function welcomeScreen(err) {
   closeModal();
@@ -523,10 +524,11 @@ function welcomeScreen(err) {
         <div class="err" id="wErr">${err ? esc(err) : ''}</div>
       </div>`;
     w.hidden = false;
-    $('wStart').onclick = startFirstGame;
+    $('wStart').onclick = () => { ac(); if ($('wStart').disabled) return; $('wStart').disabled = true; pushAsk(startFirstGame); }; // notifications first, then the game
     $('wFriends').onclick = () => createSheet(false);
     $('wKnow').onclick = () => { store.set('rb-started', '1'); store.set('rb-first', 'done'); setSkill(1); welcomeScreen(); };
     renderChip();
+    pushAskHome();
     return;
   }
   w.innerHTML = `<div class="wtop"><div id="wChip"></div></div>
@@ -556,6 +558,7 @@ function welcomeScreen(err) {
   $('wGames').onclick = myGamesSheet;
   renderChip();
   loadRooms();
+  pushAskHome();
 }
 function setSkill(k) {
   if (k <= mySkill()) return;
@@ -2075,6 +2078,7 @@ function appBack() {
   if (vis('tut') && $('tutClose')) { $('tutClose').click(); return; }
   if (vis('rules')) { $('rules').hidden = true; return; }
   if (chatOpen) { closeChat(); return; }
+  if (modalKind === 'pushask' && pushAskSkip) { pushAskSkip(); return; }
   if (modalKind && !['lobby', 'result', 'over', 'name'].includes(modalKind)) { closeModal(); return; }
   const atTable = !!(S && tableCode);
   if (Date.now() - backAt > 2500) { backAt = Date.now(); toast(atTable ? 'Press back again to leave the table' : 'Press back again to exit'); return; }
@@ -2083,8 +2087,10 @@ function appBack() {
   else { const A = capPlugin('App'); if (A && A.exitApp) A.exitApp(); }
 }
 if (NATIVE_APP) { const A = capPlugin('App'); if (A) A.addListener('backButton', appBack); }
-// Push notifications (app with the PushNotifications plugin; needs Firebase in the app build).
-// Asked once, after the first finished game, never on first open. Tapping a notification opens its link (table invite).
+// Push notifications (app with the PushNotifications plugin; needs Firebase in the app build). Tapping one opens its link (table invite).
+// When to ask (manager, Dec 19 2026; only 3 of 34 new players finished a first game, so asking at its end missed most):
+// new players right after "Start playing" (pushAsk before startFirstGame), everyone else the next time the home screen shows
+// (pushAskHome); game over stays as the last chance (pushAskOnce, popup only). Asked once: rb-push-asked.
 function pushPlugin() {
   const C = window.Capacitor; if (!NATIVE_APP || (C && C.isPluginAvailable && !C.isPluginAvailable('PushNotifications'))) return null; // older apps don't have it
   return capPlugin('PushNotifications');
@@ -2102,6 +2108,45 @@ function pushAskOnce() {
   store.set('rb-push-asked', '1');
   setTimeout(() => P.requestPermissions().then(r => { if (r && r.receive === 'granted') P.register().catch(() => {}); }).catch(() => {}), 1500);
   return true;
+}
+// The plugin if Android's popup can still be shown, else null. Android 12 and older: already allowed, so no card, just register.
+function pushPending() {
+  const P = pushPlugin(); if (!P || store.get('rb-push-asked')) return Promise.resolve(null);
+  return Promise.race([P.checkPermissions(), new Promise(res => setTimeout(() => res(null), 1500))]).then(r => {
+    const s = r && r.receive;
+    if (!s) return null;
+    if (s === 'granted' || s === 'denied') { store.set('rb-push-asked', '1'); if (s === 'granted') P.register().catch(() => {}); return null; }
+    return P; // 'prompt' or 'prompt-with-rationale'
+  }).catch(() => null);
+}
+// One line saying why (English + Urdu) and an OK button, then Android's own Allow / Don't allow popup. then() runs after it either way.
+let pushAskSkip = null; // Android back on the card: not now (asked again another time), carry on
+function pushAsk(then) {
+  let gone = false; const go = () => { if (!gone) { gone = true; pushAskSkip = null; if (then) then(); } };
+  pushPending().then(P => {
+    if (!P) return go();
+    pushAskSkip = () => { closeModal(); go(); };
+    openModal('pushask', `<div class="push-ask"><div class="pa-bell">🔔</div>
+      <h2>Get told when friends invite you to play</h2>
+      <p class="hint pa-ur" dir="rtl">جب کوئی دوست کھیلنے کے لیے بلائے تو آپ کو اطلاع ملے گی</p>
+      <button class="primary" id="paOk">OK <span class="pa-ok-ur">· ٹھیک ہے</span></button></div>`);
+    $('paOk').onclick = () => {
+      store.set('rb-push-asked', '1'); closeModal();
+      const t = setTimeout(go, 20000); // never leave a new player stuck if Android doesn't answer
+      P.requestPermissions().then(r => { if (r && r.receive === 'granted') P.register().catch(() => {}); }).catch(() => {}).finally(() => { clearTimeout(t); go(); });
+    };
+  });
+}
+// Home screen: players who have used the app before are asked once, a moment after it shows (a brand-new phone waits for Start).
+// pushHomeTried is declared above welcomeScreen, because the home screen is drawn before this part of the file runs.
+function pushAskHome() {
+  if (pushHomeTried || !pushPlugin() || store.get('rb-push-asked') || (freshPhone && !store.get('rb-started'))) return;
+  pushHomeTried = true;
+  setTimeout(() => {
+    const w = $('welcome');
+    if (S || tableCode || modalKind || !w || w.hidden) { pushHomeTried = false; return; } // left home meanwhile: try next time
+    pushAsk();
+  }, 1200);
 }
 // Game links (e.g. a WhatsApp table invite) that open the app: load that page inside the app
 function appGameLink(url) {
