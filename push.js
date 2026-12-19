@@ -84,7 +84,7 @@ async function invite(uids, from, code, n, joker, khul) {
 }
 
 // ---- come-back reminder, 8 pm Pakistan time ----
-const REMIND = { title: '🪙 Your daily coins are waiting', body: 'Come play a quick game of Rung with the bots or your friends.' };
+const REMIND = { title: '🪙 Aap ke daily coins tayyar hain', body: 'Aaj ek quick baazi ho jaye? Bots ya doston ke saath.' };
 let lastRun = '';
 async function reminders() {
   if (!enabled()) return;
