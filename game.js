@@ -1202,6 +1202,22 @@ class Table {
     if (ml.some(c => this.beats(c, cur.card) && this.khulSafe(mate, c, after))) return G.players[seat].hand.length <= 2 && under;
     return under;
   }
+  // Joker with a partner still to play whose cards we can't see (manager, Dec 21 2026, normal Joker games: an opponent led a 2 or 3,
+  // the bot next to him threw its joker, then our higher card of that suit reversed it). Only throw it when no partner can be
+  // forced over the top card: no card still out beats it in its own suit, or it is a trump on a side-suit trick, or every partner
+  // still to play is out of the led suit (they can throw under it).
+  jokerPartnerOk(seat) {
+    const G = this.G, team = seat % 2, T = G.trump;
+    if (this.jokerCount() || this.khulMate(seat) != null) return true; // a joker already down / Khul bid winner's side: khulJokerOk
+    const mates = [...Array(G.n - G.trick.length - 1).keys()].map(k => (seat + k + 1) % G.n).filter(p => p % 2 === team);
+    if (!mates.length) return true;
+    const c = this.currentWinner().card;
+    if (c.s === T && G.leadSuit !== T) return true;
+    if (mates.every(p => G.voids[p].has(G.leadSuit))) return true;
+    const seen = new Set(G.played.map(x => x.id)); for (const x of G.players[seat].hand) seen.add(x.id);
+    for (let p = 0; p < G.n; p++) { const h = this.khulSees(seat, p); if (h) for (const x of h) seen.add(x.id); } // Khul defenders see the open hand
+    return !G.fullDeck.some(d => d.s === c.s && d.r >= c.r && d.id !== c.id && !seen.has(d.id)); // 2 decks: an identical card played later wins
+  }
   // Khul: the card to give up when not trying to win. Following suit: the lowest. Not following: a card that isn't a sure winner
   // (lowest first, trumps last), so our winners stay for later.
   khulLow(seat, cs) {
@@ -1262,7 +1278,7 @@ class Table {
     const oppAfter = [...Array(after).keys()].some(k => (seat + k + 1) % G.n % 2 !== team);
     if (G.joker) {
       const eff = this.trickResult();
-      const jOk = jok && eff.team !== team && this.khulJokerOk(seat); // Khul: think about our open hand first (Dec 21 2026)
+      const jOk = jok && eff.team !== team && this.khulJokerOk(seat) && this.jokerPartnerOk(seat); // think about our partner first (Dec 21 2026)
       if (jOk && (after === 0 || !nonJ.some(c => c.s === T) || hand.length <= 3)) return jok;
       if (jOk && hand.length <= 8) return jok;
       if (!nonJ.length) return jok;
