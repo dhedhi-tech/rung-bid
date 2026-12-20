@@ -1188,6 +1188,20 @@ class Table {
     const safe = legal.filter(c => !isJ(c) && this.beats(c, cur.card) && this.khulSafe(seat, c, after)).sort(cheap);
     return safe.length ? safe[0] : null;
   }
+  // Khul Joker: may the bid winner's side throw its joker now? (manager, Dec 21 2026: the bot bid winner threw its joker although
+  // the open hand still to play had high cards; then the open hand had to play its high card and the joker gave the trick away.)
+  // With our other hand still to play: no joker when that hand surely takes the trick anyway (keep it for later), and none when
+  // that hand can't stay under the top card (one joker gives the trick to the team WITHOUT the highest card).
+  khulJokerOk(seat) {
+    const G = this.G, mate = this.khulMate(seat); if (mate == null) return true;
+    const after = [...Array(G.n - G.trick.length - 1).keys()].map(k => (seat + k + 1) % G.n);
+    if (!after.includes(mate)) return true; // our other hand has already played: the normal rule
+    const cur = this.currentWinner(), mh = G.players[mate].hand, mf = mh.filter(c => c.s === G.leadSuit);
+    const ml = (mf.length ? mf : mh).filter(c => !isJ(c)), under = ml.some(c => !this.beats(c, cur.card));
+    // Keep it for later, unless this is its last chance: with 2 cards left a held joker ends up on our own last trick
+    if (ml.some(c => this.beats(c, cur.card) && this.khulSafe(mate, c, after))) return G.players[seat].hand.length <= 2 && under;
+    return under;
+  }
   // Khul: the card to give up when not trying to win. Following suit: the lowest. Not following: a card that isn't a sure winner
   // (lowest first, trumps last), so our winners stay for later.
   khulLow(seat, cs) {
@@ -1248,8 +1262,9 @@ class Table {
     const oppAfter = [...Array(after).keys()].some(k => (seat + k + 1) % G.n % 2 !== team);
     if (G.joker) {
       const eff = this.trickResult();
-      if (jok && eff.team !== team && (after === 0 || !nonJ.some(c => c.s === T) || hand.length <= 3)) return jok;
-      if (jok && hand.length <= 8 && eff.team !== team) return jok;
+      const jOk = jok && eff.team !== team && this.khulJokerOk(seat); // Khul: think about our open hand first (Dec 21 2026)
+      if (jOk && (after === 0 || !nonJ.some(c => c.s === T) || hand.length <= 3)) return jok;
+      if (jOk && hand.length <= 8) return jok;
       if (!nonJ.length) return jok;
       if (eff.flipped) return lowest(nonJ);
     }
